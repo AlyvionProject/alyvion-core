@@ -1,63 +1,78 @@
-// Set up event handlers
+// Кнопки окна переподключения к Core.
+//
+// Само окно — обычный div, его видимость целиком задаёт CSS по классам
+// состояний (components-reconnect-show и прочие), которые ставит Blazor.
+// Здесь только обработчики кнопок: показ окна сценарием не управляется.
+//
+// Так сделано намеренно: если этот файл не загрузится, окно всё равно
+// появится (его показывает CSS), просто кнопки не сработают. Обратный
+// подход — показывать окно из сценария — при сбое загрузки оставил бы
+// оператора без всякого уведомления об обрыве связи.
+
 const reconnectModal = document.getElementById("components-reconnect-modal");
-reconnectModal.addEventListener("components-reconnect-state-changed", handleReconnectStateChanged);
 
-const retryButton = document.getElementById("components-reconnect-button");
-retryButton.addEventListener("click", retry);
+if (reconnectModal) {
+    const retryButton = document.getElementById("components-reconnect-button");
+    const resumeButton = document.getElementById("components-resume-button");
+    const reloadButton = document.getElementById("components-reload-button");
 
-const resumeButton = document.getElementById("components-resume-button");
-resumeButton.addEventListener("click", resume);
+    // Повторное подключение к тому же сеансу.
+    async function retry() {
+        document.removeEventListener("visibilitychange", retryWhenDocumentBecomesVisible);
 
-function handleReconnectStateChanged(event) {
-    if (event.detail.state === "show") {
-        reconnectModal.showModal();
-    } else if (event.detail.state === "hide") {
-        reconnectModal.close();
-    } else if (event.detail.state === "failed") {
-        document.addEventListener("visibilitychange", retryWhenDocumentBecomesVisible);
-    } else if (event.detail.state === "rejected") {
-        location.reload();
-    }
-}
+        try {
+            // Blazor.reconnect() возвращает:
+            //   true  — подключение восстановлено;
+            //   false — сервер доступен, но сеанс уже не существует;
+            //   исключение — сервер недоступен.
+            const reconnected = await Blazor.reconnect();
 
-async function retry() {
-    document.removeEventListener("visibilitychange", retryWhenDocumentBecomesVisible);
-
-    try {
-        // Reconnect will asynchronously return:
-        // - true to mean success
-        // - false to mean we reached the server, but it rejected the connection (e.g., unknown circuit ID)
-        // - exception to mean we didn't reach the server (this can be sync or async)
-        const successful = await Blazor.reconnect();
-        if (!successful) {
-            // We have been able to reach the server, but the circuit is no longer available.
-            // We'll reload the page so the user can continue using the app as quickly as possible.
-            const resumeSuccessful = await Blazor.resumeCircuit();
-            if (!resumeSuccessful) {
-                location.reload();
-            } else {
-                reconnectModal.close();
+            if (!reconnected) {
+                // Сеанса больше нет: пробуем возобновить его, иначе
+                // перезагружаем страницу, чтобы оператор мог продолжить.
+                const resumed = await Blazor.resumeCircuit();
+                if (!resumed) {
+                    location.reload();
+                }
             }
+        } catch {
+            // Сервер недоступен — повторим, когда оператор вернётся
+            // на вкладку.
+            document.addEventListener("visibilitychange", retryWhenDocumentBecomesVisible);
         }
-    } catch (err) {
-        // We got an exception, server is currently unavailable
-        document.addEventListener("visibilitychange", retryWhenDocumentBecomesVisible);
     }
-}
 
-async function resume() {
-    try {
-        const successful = await Blazor.resumeCircuit();
-        if (!successful) {
+    // Возобновление приостановленного сеанса.
+    async function resume() {
+        try {
+            const resumed = await Blazor.resumeCircuit();
+            if (!resumed) {
+                location.reload();
+            }
+        } catch {
             location.reload();
         }
-    } catch {
-        location.reload();
     }
-}
 
-async function retryWhenDocumentBecomesVisible() {
-    if (document.visibilityState === "visible") {
-        await retry();
+    async function retryWhenDocumentBecomesVisible() {
+        if (document.visibilityState === "visible") {
+            await retry();
+        }
     }
+
+    retryButton?.addEventListener("click", retry);
+    resumeButton?.addEventListener("click", resume);
+    reloadButton?.addEventListener("click", () => location.reload());
+
+    // Blazor ставит классы состояний сам. Событие слушаем только для того,
+    // чтобы при отказе повторять попытку при возврате на вкладку.
+    reconnectModal.addEventListener("components-reconnect-state-changed", (event) => {
+        const state = event.detail?.state;
+
+        if (state === "failed" || state === "resume-failed") {
+            document.addEventListener("visibilitychange", retryWhenDocumentBecomesVisible);
+        } else {
+            document.removeEventListener("visibilitychange", retryWhenDocumentBecomesVisible);
+        }
+    });
 }

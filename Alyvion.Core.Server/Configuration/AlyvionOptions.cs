@@ -24,6 +24,13 @@ public class AlyvionOptions
     public bool AllowResponseActions { get; set; } = true;
 
     /// <summary>Сколько последних процессов хранить на агента (защита от разрастания БД).</summary>
+    /// <summary>
+    /// Сколько секунд ожидающая команда реагирования ждёт выхода узла на связь.
+    /// По истечении срока команда помечается как «Тайм-аут», чтобы очередь
+    /// не росла бесконечно при долго отключённом узле.
+    /// </summary>
+    public int PendingCommandTtlSecs { get; set; } = 300;
+
     public int MaxProcessesPerAgent { get; set; } = 300;
 
     /// <summary>Сколько событий принимать в одном пакете от агента.</summary>

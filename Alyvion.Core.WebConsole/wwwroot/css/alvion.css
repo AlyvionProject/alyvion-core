@@ -1558,101 +1558,82 @@ tr.clickable:hover .text-faint {
 /* ==========================================================================
    21. Окно переподключения к Core
 
-   Оформление ГЛОБАЛЬНОЕ, а не изолированное (@scope), намеренно.
+   Оформление ГЛОБАЛЬНОЕ (не @scope) намеренно: элемент #components-reconnect-modal
+   лежит вне дерева компонентов, и изолированные стили до него не доходят.
 
-   Если элемента #components-reconnect-modal нет в разметке, Blazor создаёт
-   своё окно сам — без оформления. В тёмной теме это белый прямоугольник,
-   на котором светло-серый текст почти не читается. Общие правила ниже
-   задают тёмный фон и светлый текст независимо от того, какой именно
-   элемент окажется в документе.
+   ПОЧЕМУ ТАК СЛОЖНО.
 
-   Имена классов заданы Blazor и используются его сценарием переключения
-   состояний, поэтому здесь меняется только внешний вид.
+   Blazor при обрыве связи ищет элемент с этим id. Если элемент есть, он
+   лишь переключает его классы состояний, а текст и оформление берутся
+   отсюда. Если элемента нет, Blazor создаёт свой — с теневым корнем
+   (Shadow DOM) и собственными стилями внутри, с английским текстом.
+   В теневой корень внешний CSS не проникает, поэтому такое окно остаётся
+   светлым, и светло-серый текст тёмной темы на нём почти не читается.
+
+   Видимость задаётся ТОЛЬКО классами состояний, без JavaScript и без
+   <dialog>: так окно показывается даже при сбое загрузки сценария.
    ========================================================================== */
 
-/* --- Переключение состояний (логика Blazor) ------------------------------- */
-
-.components-reconnect-first-attempt-visible,
-.components-reconnect-repeated-attempt-visible,
-.components-reconnect-failed-visible,
-.components-pause-visible,
-.components-resume-failed-visible,
-.components-rejoining-animation {
-    display: none;
-}
-
-#components-reconnect-modal.components-reconnect-show .components-reconnect-first-attempt-visible,
-#components-reconnect-modal.components-reconnect-show .components-rejoining-animation,
-#components-reconnect-modal.components-reconnect-paused .components-pause-visible,
-#components-reconnect-modal.components-reconnect-resume-failed .components-resume-failed-visible,
-#components-reconnect-modal.components-reconnect-retrying,
-#components-reconnect-modal.components-reconnect-retrying .components-reconnect-repeated-attempt-visible,
-#components-reconnect-modal.components-reconnect-retrying .components-rejoining-animation,
-#components-reconnect-modal.components-reconnect-failed,
-#components-reconnect-modal.components-reconnect-failed .components-reconnect-failed-visible {
-    display: block;
-}
-
-/* --- Само окно ----------------------------------------------------------- */
+/* --- Окно по умолчанию скрыто ------------------------------------------- */
 
 #components-reconnect-modal {
-    background: #121926;
-    color: #dbe3ef;
-    width: 22rem;
-    max-width: calc(100vw - 2rem);
-    margin: 20vh auto;
-    padding: 1.75rem 1.5rem;
-    border: 1px solid #22304a;
-    border-radius: 12px;
-    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
-    opacity: 0;
-    transition: display 0.5s allow-discrete, overlay 0.5s allow-discrete;
-    animation: components-reconnect-modal-fadeOutOpacity 0.5s both;
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 10000;
+    align-items: center;
+    justify-content: center;
+    background: rgba(4, 7, 12, 0.78);
+    padding: 1rem;
+    backdrop-filter: blur(2px);
 }
 
-#components-reconnect-modal[open] {
-    animation: components-reconnect-modal-slideUp 1.5s cubic-bezier(.05, .89, .25, 1.02) 0.3s,
-               components-reconnect-modal-fadeInOpacity 0.5s ease-in-out 0.3s;
-    animation-fill-mode: both;
+/* --- Показ по состояниям, которые ставит Blazor -------------------------- */
+
+#components-reconnect-modal.components-reconnect-show,
+#components-reconnect-modal.components-reconnect-retrying,
+#components-reconnect-modal.components-reconnect-failed,
+#components-reconnect-modal.components-reconnect-paused,
+#components-reconnect-modal.components-reconnect-resume-failed {
+    display: flex;
 }
 
-/* Затемнение фона под окном: тёмное, чтобы не «слепило» посреди консоли. */
-#components-reconnect-modal::backdrop {
-    background-color: rgba(4, 7, 12, 0.72);
-    animation: components-reconnect-modal-fadeInOpacity 0.5s ease-in-out;
-    opacity: 1;
-}
+/* --- Карточка ------------------------------------------------------------ */
 
-@keyframes components-reconnect-modal-slideUp {
-    0% { transform: translateY(30px) scale(0.95); }
-    100% { transform: translateY(0); }
-}
-
-@keyframes components-reconnect-modal-fadeInOpacity {
-    0% { opacity: 0; }
-    100% { opacity: 1; }
-}
-
-@keyframes components-reconnect-modal-fadeOutOpacity {
-    0% { opacity: 1; }
-    100% { opacity: 0; }
-}
-
-/* --- Содержимое ---------------------------------------------------------- */
-
-.components-reconnect-container {
+.reconnect-card {
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 1rem;
+    width: 24rem;
+    max-width: 100%;
+    padding: 1.75rem 1.5rem;
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-lg);
+}
+
+/* --- Сообщения: показывается только подходящее состоянию ----------------- */
+
+.reconnect-state {
+    display: none;
+}
+
+#components-reconnect-modal.components-reconnect-show         .reconnect-show,
+#components-reconnect-modal.components-reconnect-retrying     .reconnect-retrying,
+#components-reconnect-modal.components-reconnect-failed       .reconnect-failed,
+#components-reconnect-modal.components-reconnect-paused       .reconnect-paused,
+#components-reconnect-modal.components-reconnect-resume-failed .reconnect-resume-failed {
+    display: block;
 }
 
 #components-reconnect-modal p {
     margin: 0;
     text-align: center;
     font-size: 13.5px;
-    line-height: 1.55;
-    color: #dbe3ef;
+    line-height: 1.6;
+    color: var(--text);
 }
 
 /* Счётчик секунд — моноширинный, чтобы цифры не «дёргались». */
@@ -1662,14 +1643,23 @@ tr.clickable:hover .text-faint {
     font-weight: 600;
 }
 
+/* --- Кнопки -------------------------------------------------------------- */
+
+.reconnect-actions {
+    display: flex;
+    gap: 0.6rem;
+    justify-content: center;
+    flex-wrap: wrap;
+}
+
 #components-reconnect-modal button {
-    border: 1px solid var(--accent);
+    padding: 0.45rem 1.4rem;
     background: var(--accent-soft);
-    color: #8ab6ff;
-    padding: 0.45rem 1.5rem;
+    border: 1px solid var(--accent);
     border-radius: var(--radius-sm);
-    font-size: 13px;
+    color: var(--accent-hover);
     font-family: inherit;
+    font-size: 13px;
     font-weight: 500;
     cursor: pointer;
     transition: background 0.15s ease, color 0.15s ease;
@@ -1692,21 +1682,25 @@ tr.clickable:hover .text-faint {
 
 /* --- Круговой индикатор ожидания ---------------------------------------- */
 
-.components-rejoining-animation {
+.reconnect-spinner {
     position: relative;
     width: 64px;
     height: 64px;
 }
 
-.components-rejoining-animation div {
+#components-reconnect-modal.components-reconnect-show     .reconnect-spinner,
+#components-reconnect-modal.components-reconnect-retrying .reconnect-spinner {
+    display: block;
+}
+
+.reconnect-spinner div {
     position: absolute;
     border: 3px solid var(--accent);
-    opacity: 1;
     border-radius: 50%;
     animation: components-rejoining-animation 1.5s cubic-bezier(0, 0.2, 0.8, 1) infinite;
 }
 
-.components-rejoining-animation div:nth-child(2) {
+.reconnect-spinner div:nth-child(2) {
     animation-delay: -0.5s;
 }
 

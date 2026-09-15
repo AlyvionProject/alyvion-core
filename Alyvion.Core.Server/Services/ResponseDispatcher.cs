@@ -110,24 +110,7 @@ public class ResponseDispatcher
             return new ResponseIssueResult(false, command.ResultMessage, command);
         }
 
-        // --- Проверка 2: узел на связи ----------------------------------------
-        var connection = _registry.FindByAgent(agent.AgentId);
-        if (connection is null || !connection.HandshakeCompleted)
-        {
-            command.Status = ResponseCommandStatus.Failed;
-            command.ResultMessage = "Агент не на связи — команда не может быть доставлена";
-            command.CompletedAt = now;
-            await _db.SaveChangesAsync(ct);
-
-            await _audit.WriteAsync("response", "response.command.undeliverable",
-                $"Не удалось доставить команду {request.Action} агенту {agent.AgentId}: узел не на связи",
-                target: commandUid, actor: request.IssuedBy, severity: "warning",
-                details: new { action = request.Action.ToString(), agent = agent.AgentId }, ct: ct);
-
-            return new ResponseIssueResult(false, command.ResultMessage, command);
-        }
-
-        // --- Проверка 3: агент поддерживает это действие ----------------------
+        // --- Проверка 2: агент поддерживает это действие ----------------------
         var supported = SupportedActions(agent);
         if (!supported.Contains(request.Action))
         {
@@ -152,28 +135,25 @@ public class ResponseDispatcher
             return new ResponseIssueResult(false, command.ResultMessage, command);
         }
 
-        // --- Постановка в очередь отправки ------------------------------------
-        // Команда оборачивается в CoreMessage: очередь хранит сообщения
-        // протокола целиком, а не отдельные полезные нагрузки.
-        var message = new GrpcCoreMessage
-        {
-            Command = BuildCommandMessage(command, request, agent)
-        };
-
-        if (!connection.Outbound.Writer.TryWrite(message))
-        {
-            command.Status = ResponseCommandStatus.Failed;
-            command.ResultMessage = "Очередь отправки агента переполнена";
-            command.CompletedAt = now;
-            await _db.SaveChangesAsync(ct);
-            return new ResponseIssueResult(false, command.ResultMessage, command);
-        }
-
-        command.Status = ResponseCommandStatus.Sent;
-        command.SentAt = now;
+        // --- Постановка в очередь ---------------------------------------------
+        // Команда сохраняется в базе со статусом «Ожидает» и отправляется
+        // агенту, если канал сейчас открыт. Если узел не на связи, команда
+        // ОСТАЁТСЯ в очереди: служба доставки в процессе приёма данных
+        // отправит её, как только агент подключится.
+        //
+        // Почему именно так. Консоль оператора и процесс приёма данных — это
+        // РАЗНЫЕ процессы, а реестр подключений живёт в памяти процесса.
+        // В консоли он всегда пуст, поэтому попытка «отправить сейчас»
+        // из консоли не могла сработать в принципе: узел, который на самом
+        // деле на связи, получал отказ «узел не на связи».
         await _db.SaveChangesAsync(ct);
 
+        var dispatched = await TryDeliverAsync(command, agent, request, ct);
+
         // --- Отметка в ленте инцидента ----------------------------------------
+        // Записывается ДО ветвления по результату доставки: оператор, ведущий
+        // инцидент, должен видеть факт выдачи команды независимо от того,
+        // ушла она сразу или встала в очередь.
         if (request.IncidentId is { } incidentId)
         {
             var incident = await _db.Incidents.FirstOrDefaultAsync(i => i.Id == incidentId, ct);
@@ -186,10 +166,35 @@ public class ResponseDispatcher
                     Kind = "command",
                     Author = request.IssuedBy,
                     Message = $"Выдана команда реагирования «{DescribeAction(request.Action)}» " +
-                              $"на узел {agent.AgentId}: {request.TargetSummary}"
+                              $"на узел {agent.AgentId}: {request.TargetSummary}" +
+                              (dispatched ? string.Empty : " (поставлена в очередь: узел не на связи)")
                 });
                 await _db.SaveChangesAsync(ct);
             }
+        }
+
+        if (!dispatched)
+        {
+            // Формулировка НАМЕРЕННО не утверждает, что узел не на связи.
+            //
+            // Этот код выполняется и в процессе консоли, где реестр подключений
+            // всегда пуст: консоль физически не может отличить «узел отключён»
+            // от «канал открыт, но не в моём процессе». Утверждение «узел не на
+            // связи» было бы ложью для работающего узла, поэтому сообщение
+            // говорит только о постановке в очередь.
+            await _audit.WriteAsync("response", "response.command.queued",
+                $"Команда {DescribeAction(request.Action)} для агента {agent.AgentId} " +
+                "поставлена в очередь на доставку",
+                target: commandUid, actor: request.IssuedBy, severity: "info",
+                details: new { action = request.Action.ToString(), agent = agent.AgentId }, ct: ct);
+
+            _logger.LogInformation(
+                "Команда {CommandId} ({Action}) для {AgentId} поставлена в очередь на доставку",
+                commandUid, request.Action, agent.AgentId);
+
+            return new ResponseIssueResult(true,
+                "Команда принята и поставлена в очередь на доставку. " +
+                "Итог появится после ответа узла.", command);
         }
 
         await _audit.WriteAsync("response", "response.command.issued",
@@ -209,6 +214,62 @@ public class ResponseDispatcher
         return new ResponseIssueResult(true, "Команда отправлена агенту", command);
     }
 
+    /// <summary>
+    /// Пытается отправить команду по уже открытому каналу узла.
+    ///
+    /// Возвращает <c>false</c>, если узел не на связи или очередь переполнена —
+    /// тогда команда остаётся в статусе «Ожидает» и будет отправлена службой
+    /// доставки при подключении узла.
+    ///
+    /// Вызывать только из процесса приёма данных (EventCollector): реестр
+    /// подключений существует лишь в том процессе, к которому подключены агенты.
+    /// </summary>
+    public async Task<bool> TryDeliverAsync(
+        ResponseCommand command, Agent agent, ResponseRequest request, CancellationToken ct = default)
+    {
+        var connection = _registry.FindByAgent(agent.AgentId);
+
+        if (connection is null || !connection.HandshakeCompleted)
+        {
+            _logger.LogInformation(
+                "Узел {AgentId} не на связи — команда {CommandId} остаётся в очереди",
+                agent.AgentId, command.CommandUid);
+            return false;
+        }
+
+        var message = new GrpcCoreMessage
+        {
+            Command = BuildCommandMessage(command, request.Parameters ?? new Dictionary<string, string>(), agent)
+        };
+
+        // ВАЖЕН ПОРЯДОК: статус «Отправлена» сохраняется ДО помещения команды
+        // в канал.
+        //
+        // Почему. Агент может ответить очень быстро (например, на проверку
+        // канала — мгновенно). Ответ обрабатывается в другой области DI и
+        // переводит команду в конечный статус «Выполнена». Если бы мы после
+        // этого сохранили свой статус «Отправлена», то затёрли бы уже
+        // записанный результат, и команда навсегда осталась бы в состоянии
+        // «Отправлена», хотя фактически выполнена.
+        command.Status = ResponseCommandStatus.Sent;
+        command.SentAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync(ct);
+
+        if (!connection.Outbound.Writer.TryWrite(message))
+        {
+            command.Status = ResponseCommandStatus.Failed;
+            command.ResultMessage = "Очередь отправки агента переполнена";
+            command.CompletedAt = DateTime.UtcNow;
+            await _db.SaveChangesAsync(ct);
+            return false;
+        }
+
+        _logger.LogInformation("Команда {CommandId} отправлена агенту {AgentId}",
+            command.CommandUid, agent.AgentId);
+
+        return true;
+    }
+
     /// <summary>Отправляет произвольное служебное сообщение агенту (ping, ack).</summary>
     public bool TrySend(string agentId, GrpcCoreMessage message)
     {
@@ -216,19 +277,49 @@ public class ResponseDispatcher
         return connection is not null && connection.Outbound.Writer.TryWrite(message);
     }
 
-    private static GrpcCommand BuildCommandMessage(ResponseCommand command, ResponseRequest request, Agent agent)
+    /// <summary>
+    /// Собирает сообщение протокола по команде, СОХРАНЁННОЙ В БАЗЕ.
+    ///
+    /// Нужно службе доставки: она работает в другом процессе и не имеет
+    /// исходного <see cref="ResponseRequest"/>, поэтому все поля берутся
+    /// из самой записи команды.
+    /// </summary>
+    public static GrpcCoreMessage BuildStoredMessage(ResponseCommand command, Agent agent) =>
+        new() { Command = BuildCommandMessage(command, ParseParameters(command), agent) };
+
+    /// <summary>Разбирает параметры действия из JSON, сохранённого в базе.</summary>
+    public static Dictionary<string, string> ParseParameters(ResponseCommand command)
     {
-        var p = request.Parameters ?? new Dictionary<string, string>();
+        if (string.IsNullOrWhiteSpace(command.ParametersJson)) return new Dictionary<string, string>();
+
+        try
+        {
+            return JsonSerializer.Deserialize<Dictionary<string, string>>(command.ParametersJson)
+                   ?? new Dictionary<string, string>();
+        }
+        catch (JsonException)
+        {
+            // Повреждённый JSON не должен блокировать реагирование:
+            // действие выполнится без дополнительных параметров и вернёт
+            // понятную ошибку на уровне агента.
+            return new Dictionary<string, string>();
+        }
+    }
+
+    private static GrpcCommand BuildCommandMessage(
+        ResponseCommand command, Dictionary<string, string> parameters, Agent agent)
+    {
+        var p = parameters;
 
         var message = new GrpcCommand
         {
             CommandId = command.CommandUid,
             // Числовые значения перечислений Core и протокола совпадают
             // (см. proto/alyvion.proto и Models/Enums.cs).
-            Action = (GrpcAction)(int)request.Action,
-            IssuedBy = request.IssuedBy,
-            IncidentRef = request.IncidentId?.ToString() ?? string.Empty,
-            TimeoutSecs = request.TimeoutSecs,
+            Action = (GrpcAction)(int)command.Action,
+            IssuedBy = command.IssuedBy,
+            IncidentRef = command.IncidentId?.ToString() ?? string.Empty,
+            TimeoutSecs = command.TimeoutSecs,
             IssuedAtUnixMs = new DateTimeOffset(command.IssuedAt, TimeSpan.Zero).ToUnixTimeMilliseconds()
         };
 

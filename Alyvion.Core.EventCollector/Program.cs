@@ -13,6 +13,13 @@ var builder = WebApplication.CreateBuilder(args);
 // ---------------------------------------------------------------------------
 builder.Services.AddAlyvionCore(builder.Configuration, builder.Environment);
 
+// Доставка очереди реагирования — ТОЛЬКО здесь.
+//
+// Агенты подключаются к этому процессу, и лишь у него наполнен реестр
+// подключений. В процессе консоли реестр всегда пуст, поэтому запускать
+// там эту службу бессмысленно: она не смогла бы ничего отправить.
+builder.Services.AddHostedService<Alyvion.Core.Server.Hosting.ResponseQueueDispatcher>();
+
 builder.Services.AddGrpc(options =>
 {
     // Пакет событий от узла с большим числом процессов может быть объёмным.
