@@ -1,0 +1,114 @@
+@namespace Alyvion.Core.WebConsole.Ui.Components
+@implements IDisposable
+@inject IJSRuntime JS
+
+@*
+    Кнопка копирования в буфер обмена.
+
+    Нужна там, где оператору важно забрать данные из консоли: полный текст
+    события, исходные поля источника, команда реагирования, отпечаток узла.
+
+    Компонент сам подтверждает результат: после нажатия кнопка на пару секунд
+    меняет вид, поэтому не требуется отдельное всплывающее сообщение.
+*@
+
+<button type="button"
+        class="btn btn-sm @(IsGhost ? "btn-ghost" : "btn-outline") @(IsIconOnly ? "btn-icon" : null)"
+        title="@(Copied ? "Скопировано" : Title)"
+        disabled="@_busy"
+        @onclick="CopyAsync"
+        @onclick:stopPropagation="true">
+    @if (Copied)
+    {
+        <Icon Name="check" Size="13" />
+        @if (!IsIconOnly)
+        {
+            <span>Скопировано</span>
+        }
+    }
+    else
+    {
+        <Icon Name="copy" Size="13" />
+        @if (!IsIconOnly)
+        {
+            <span>@Label</span>
+        }
+    }
+</button>
+
+@code {
+    /// <summary>Текст для копирования. Может быть задан и через ChildContent.</summary>
+    [Parameter] public string? Text { get; set; }
+
+    /// <summary>Подпись на кнопке.</summary>
+    [Parameter] public string Label { get; set; } = "Копировать";
+
+    /// <summary>Всплывающая подсказка.</summary>
+    [Parameter] public string Title { get; set; } = "Скопировать в буфер обмена";
+
+    /// <summary>Показывать только значок, без подписи.</summary>
+    [Parameter] public bool IsIconOnly { get; set; }
+
+    /// <summary>Использовать «призрачный» стиль вместо контурного.</summary>
+    [Parameter] public bool IsGhost { get; set; }
+
+    /// <summary>Имя файла. Если задано — вместо копирования текст скачивается.</summary>
+    [Parameter] public string? FileName { get; set; }
+
+    private bool Copied { get; set; }
+    private bool _busy;
+    private CancellationTokenSource? _resetCts;
+
+    private async Task CopyAsync()
+    {
+        var text = Text;
+        if (string.IsNullOrEmpty(text)) return;
+
+        _busy = true;
+        try
+        {
+            if (!string.IsNullOrEmpty(FileName))
+            {
+                await JS.InvokeAsync<bool>("alyvion.downloadText", FileName, text);
+            }
+            else
+            {
+                Copied = await JS.InvokeAsync<bool>("alyvion.copyText", text);
+            }
+        }
+        catch (Exception)
+        {
+            // Копирование — вспомогательное действие: если браузер его
+            // запретил, интерфейс не должен падать.
+            Copied = false;
+        }
+        finally
+        {
+            _busy = false;
+        }
+
+        if (!Copied) return;
+
+        // Возвращаем кнопку в исходный вид, чтобы её можно было нажать снова.
+        _resetCts?.Cancel();
+        _resetCts = new CancellationTokenSource();
+        var token = _resetCts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(2), token);
+                if (token.IsCancellationRequested) return;
+                Copied = false;
+                await InvokeAsync(StateHasChanged);
+            }
+            catch (TaskCanceledException)
+            {
+                // Кнопку нажали повторно — прежний таймер отменён.
+            }
+        });
+    }
+
+    public void Dispose() => _resetCts?.Cancel();
+}

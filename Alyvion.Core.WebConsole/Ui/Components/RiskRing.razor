@@ -1,0 +1,65 @@
+@namespace Alyvion.Core.WebConsole.Ui.Components
+
+@*
+    Круговой индикатор риска инцидента (0..100).
+    Цвет и подпись зависят от уровня риска.
+*@
+
+<div class="risk-ring" style="width:@SizePx;height:@SizePx;">
+    <svg width="@SizePx" height="@SizePx" viewBox="0 0 100 100" aria-hidden="true">
+        @* Фоновая дорожка *@
+        <circle cx="50" cy="50" r="@Radius"
+                fill="none" stroke="var(--bg-inset)" stroke-width="9" />
+
+        @* Заполненная часть окружности *@
+        <circle cx="50" cy="50" r="@Radius"
+                fill="none" stroke="@Color" stroke-width="9" stroke-linecap="round"
+                stroke-dasharray="@DashArray" stroke-dashoffset="0"
+                transform="rotate(-90 50 50)" />
+    </svg>
+
+    <div class="risk-ring-text">
+        <span class="risk-ring-value" style="color:@Color">@Score</span>
+        @if (ShowLabel)
+        {
+            <span class="risk-ring-label">@LevelLabel</span>
+        }
+    </div>
+</div>
+
+@code {
+    /// <summary>Оценка риска 0..100.</summary>
+    [Parameter] public int Score { get; set; }
+
+    /// <summary>Размер индикатора в пикселях.</summary>
+    [Parameter] public int SizePx { get; set; } = 96;
+
+    [Parameter] public bool ShowLabel { get; set; } = true;
+
+    // Радиус подобран так, чтобы обводка не выходила за пределы viewBox.
+    private const double Radius = 40;
+    private static readonly double Circumference = 2 * Math.PI * Radius;
+
+    private int Clamped => Math.Clamp(Score, 0, 100);
+
+    private string DashArray =>
+        $"{Circumference * Clamped / 100.0:F2} {Circumference:F2}";
+
+    private string Color => Clamped switch
+    {
+        >= 85 => "var(--sev-critical)",
+        >= 65 => "var(--sev-high)",
+        >= 40 => "var(--sev-medium)",
+        >= 20 => "var(--sev-low)",
+        _ => "var(--st-online)"
+    };
+
+    private string LevelLabel => Clamped switch
+    {
+        >= 85 => "критич.",
+        >= 65 => "высокий",
+        >= 40 => "средний",
+        >= 20 => "низкий",
+        _ => "минимальный"
+    };
+}

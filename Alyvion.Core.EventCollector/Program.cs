@@ -1,22 +1,61 @@
-using Alyvion.Core.Data;
-using Alyvion.Core.EventCollector.Services;
-using Microsoft.EntityFrameworkCore;
+using Alyvion.Core.Server;
+using Alyvion.Core.Server.Gateway;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddGrpc();
-builder.Services.AddDbContext<AlyvionDbContext>(options =>
-    options.UseSqlite(builder.Configuration.GetConnectionString("Alyvion")));
+// ---------------------------------------------------------------------------
+//  EventCollector — gRPC-сервер Core.
+//
+//  Роль в архитектуре: единственная точка, куда агенты отправляют данные.
+//  Вся логика приёма живёт в библиотеке Alyvion.Core.Server, поэтому Web-консоль
+//  использует ровно те же сервисы (проверка возможностей агента, реагирование).
+// ---------------------------------------------------------------------------
+builder.Services.AddAlyvionCore(builder.Configuration, builder.Environment);
 
+builder.Services.AddGrpc(options =>
+{
+    // Пакет событий от узла с большим числом процессов может быть объёмным.
+    options.MaxReceiveMessageSize = 16 * 1024 * 1024;
+    options.MaxSendMessageSize = 4 * 1024 * 1024;
+    // Подробные ошибки полезны при отладке взаимодействия с агентом.
+    options.EnableDetailedErrors = builder.Environment.IsDevelopment();
+});
+
+// gRPC требует HTTP/2. Отдельный порт слушает h2c (без TLS):
+// в этой конфигурации шифрование и взаимная аутентификация обеспечиваются
+// на уровне транспорта (mTLS) при развёртывании; для учебного стенда
+// используется незашифрованный HTTP/2 внутри доверенного сегмента.
 builder.WebHost.ConfigureKestrel(options =>
 {
-    options.ListenAnyIP(5050, o =>
-        o.Protocols = Microsoft.AspNetCore.Server.Kestrel.Core.HttpProtocols.Http2);
+    var grpcPort = builder.Configuration.GetValue("Alyvion:GrpcPort", 5050);
+
+    options.ListenAnyIP(grpcPort, listen =>
+    {
+        listen.Protocols = HttpProtocols.Http2;
+    });
 });
 
 var app = builder.Build();
 
-app.MapGrpcService<EventCollectorService>();
-app.MapGet("/", () => "Alyvion EventCollector работает");
+// Миграции и демонстрационные данные — до начала приёма подключений.
+await DatabaseInitializer.InitializeAsync(
+    app.Services,
+    app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Startup"));
+
+app.MapGrpcService<AgentGatewayService>();
+
+app.MapGet("/", () => Results.Json(new
+{
+    service = "Alyvion Core EventCollector",
+    status = "работает",
+    protocol = "gRPC (HTTP/2), единый двунаправленный поток на агента",
+    contract = "proto/alyvion.proto",
+    note = "Это gRPC-эндпоинт. Интерфейс оператора — в Alyvion.Core.WebConsole."
+}));
+
+app.Logger.LogInformation(
+    "EventCollector запущен. gRPC-эндпоинт: http://0.0.0.0:{Port}",
+    builder.Configuration.GetValue("Alyvion:GrpcPort", 5050));
 
 app.Run();

@@ -1,18 +1,20 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
-  <ItemGroup>
-    <ProjectReference Include="..\Alyvion.Core.Data\Alyvion.Core.Data.csproj" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.12" />
-  </ItemGroup>
-
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!--
+      Web-консоль использует ту же библиотеку Core, что и gRPC-сервер:
+      одни и те же модели, доступ к БД и логика реагирования.
+      Отдельного слоя API не требуется — Blazor Server выполняет
+      запросы к данным внутри процесса Core.
+    -->
+    <ProjectReference Include="..\Alyvion.Core.Server\Alyvion.Core.Server.csproj" />
+  </ItemGroup>
 
 </Project>

@@ -1,0 +1,484 @@
+@page "/events"
+@inherits Alyvion.Core.WebConsole.Ui.LivePageBase
+@inject AlyvionDbContext Db
+@inject NavigationManager Nav
+
+@*
+    События — лента нормализованных событий информационной безопасности,
+    поступивших от агентов. Это «сырьё» для движков обнаружения.
+*@
+
+<PageTitle>События — Alyvion</PageTitle>
+
+<div class="page-header">
+    <div class="page-header-text">
+        <h1 class="page-title">События</h1>
+        <p class="page-subtitle">
+            Нормализованные события безопасности, принятые от агентов.
+            Единая схема позволяет сопоставлять события разных источников
+            и операционных систем.
+        </p>
+    </div>
+    <div class="page-actions">
+        <span class="topbar-clock">Обновлено: @Display.FullTime(_loadedAt)</span>
+    </div>
+</div>
+
+<div class="stat-grid">
+    <StatTile Label="Всего событий" Value="@_totalCount.ToString("N0")" Icon="events" AccentColor="var(--accent)" />
+    <StatTile Label="Критичных" Value="@_criticalCount.ToString("N0")" Icon="alert-triangle" AccentColor="var(--sev-critical)" />
+    <StatTile Label="Высоких" Value="@_highCount.ToString("N0")" Icon="alert-circle" AccentColor="var(--sev-high)" />
+    <StatTile Label="За последний час" Value="@_lastHourCount.ToString("N0")" Icon="clock" AccentColor="var(--cyan)" />
+</div>
+
+<Panel Flush="true">
+    <ChildContent>
+        <div class="filter-bar">
+            <div class="search-box">
+                <span class="search-icon"><Icon Name="search" Size="14" /></span>
+                <input class="input" placeholder="Поиск по сообщению, пользователю, адресу или процессу…"
+                       @bind="_search" @bind:event="oninput" />
+            </div>
+
+            <select class="select" style="width:auto;min-width:170px;" @bind="_agentFilter">
+                <option value="">Все узлы</option>
+                @foreach (var agent in _agentNames)
+                {
+                    <option value="@agent">@agent</option>
+                }
+            </select>
+
+            <select class="select" style="width:auto;min-width:160px;" @bind="_severityFilter">
+                <option value="">Все уровни</option>
+                <option value="@EventSeverity.Critical">Критично</option>
+                <option value="@EventSeverity.High">Высокая</option>
+                <option value="@EventSeverity.Medium">Средняя</option>
+                <option value="@EventSeverity.Low">Низкая</option>
+                <option value="@EventSeverity.Info">Инфо</option>
+            </select>
+
+            <select class="select" style="width:auto;min-width:170px;" @bind="_categoryFilter">
+                <option value="">Все категории</option>
+                @foreach (var category in _categories)
+                {
+                    <option value="@category">@category</option>
+                }
+            </select>
+
+            @if (HasFilters)
+            {
+                <button class="btn btn-sm btn-ghost" @onclick="ResetFilters">
+                    <Icon Name="x-circle" Size="13" /> Сбросить
+                </button>
+            }
+
+            <span class="filter-count">Показано: @_events.Count из @_totalCount</span>
+        </div>
+
+        @if (_totalCount == 0)
+        {
+            <EmptyState Icon="events"
+                        Title="События не поступали"
+                        Text="События появятся здесь после подключения агента и передачи первого пакета.">
+                <div class="notice notice-info mt-2" style="text-align:left;">
+                    <span class="notice-icon"><Icon Name="info" Size="15" /></span>
+                    <span>
+                        События формируются исключительно реальными агентами.
+                        Демонстрационные данные намеренно не создаются, чтобы
+                        не искажать результаты проверки системы.
+                    </span>
+                </div>
+            </EmptyState>
+        }
+        else if (_events.Count == 0)
+        {
+            <EmptyState Icon="search"
+                        Title="Ничего не найдено"
+                        Text="Измените условия поиска или сбросьте фильтры." />
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="data">
+                    <thead>
+                        <tr>
+                            <th>Время</th>
+                            <th>Уровень</th>
+                            <th>Узел</th>
+                            <th>Источник</th>
+                            <th>Категория</th>
+                            <th>Действие</th>
+                            <th>Пользователь</th>
+                            <th>Сетевой адрес</th>
+                            <th>Сообщение</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var evt in _events)
+                        {
+                            <tr class="clickable" @onclick="() => ToggleDetails(evt.Id)">
+                                <td class="cell-nowrap cell-mono text-xs" title="@Display.FullTime(evt.Timestamp)">
+                                    @Display.ShortTime(evt.Timestamp)
+                                </td>
+
+                                <td>
+                                    <StatusBadge Text="@Display.SeverityLabel(evt.Severity)"
+                                                 CssClass="@Display.SeverityClass(evt.Severity)" />
+                                </td>
+
+                                <td class="cell-nowrap">
+                                    <span class="text-secondary text-xs">@evt.AgentName</span>
+                                </td>
+
+                                <td class="text-muted text-xs cell-nowrap">@evt.Source</td>
+                                <td class="text-muted text-xs cell-nowrap">@evt.Category</td>
+                                <td class="cell-mono text-xs cell-nowrap">@evt.Action</td>
+
+                                <td class="cell-nowrap text-xs">
+                                    @if (string.IsNullOrEmpty(evt.User))
+                                    {
+                                        <span class="text-faint">—</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="flex items-center gap-1">
+                                            <Icon Name="user" Size="11" />
+                                            @evt.User
+                                        </span>
+                                    }
+                                </td>
+
+                                <td class="cell-mono text-xs cell-nowrap">
+                                    @if (string.IsNullOrEmpty(evt.SourceIp))
+                                    {
+                                        <span class="text-faint">—</span>
+                                    }
+                                    else
+                                    {
+                                        @evt.SourceIp
+                                    }
+                                </td>
+
+                                <td class="cell-truncate" title="@evt.Message">@evt.Message</td>
+
+                                <td class="cell-right">
+                                    @if (evt.Simulated)
+                                    {
+                                        <span class="badge badge-demo" title="Событие сгенерировано встроенным симулятором агента">СИМ</span>
+                                    }
+                                    <span class="text-faint">
+                                        <Icon Name="@(_expandedId == evt.Id ? "chevron-down" : "chevron-right")" Size="13" />
+                                    </span>
+                                </td>
+                            </tr>
+
+                            @if (_expandedId == evt.Id)
+                            {
+                                <tr>
+                                    <td colspan="10" class="event-detail">
+                                        @* Действия с событием: забрать целиком. *@
+                                        <div class="detail-actions">
+                                            <CopyButton Text="@BuildFullText(evt)"
+                                                        Label="Копировать событие"
+                                                        Title="Скопировать все данные события" />
+                                            <CopyButton Text="@BuildFullText(evt)"
+                                                        FileName="@FileNameFor(evt)"
+                                                        Label="Выгрузить в файл"
+                                                        Title="Сохранить событие в текстовый файл"
+                                                        IsGhost="true" />
+                                            @if (!string.IsNullOrWhiteSpace(evt.RawFieldsJson) && evt.RawFieldsJson != "{}")
+                                            {
+                                                <CopyButton Text="@PrettyJson(evt.RawFieldsJson)"
+                                                            Label="Только исходные поля"
+                                                            Title="Скопировать исходные поля источника как JSON"
+                                                            IsGhost="true" />
+                                            }
+                                        </div>
+
+                                        <div class="grid grid-2 gap-2">
+                                            <div>
+                                                <div class="text-xs text-muted mb-1">Полное описание</div>
+                                                <div class="text-sm text-secondary">@evt.Message</div>
+
+                                                <dl class="kv kv-tight mt-2">
+                                                    <dt>Идентификатор</dt>
+                                                    <dd class="mono text-xs">@evt.EventUid</dd>
+
+                                                    <dt>Узел</dt>
+                                                    <dd>@evt.AgentName</dd>
+
+                                                    <dt>Источник</dt>
+                                                    <dd class="mono text-xs">@evt.Source</dd>
+
+                                                    <dt>Результат</dt>
+                                                    <dd>@OutcomeLabel(evt.Outcome)</dd>
+
+                                                    <dt>Пользователь</dt>
+                                                    <dd class="mono text-xs">@(string.IsNullOrEmpty(evt.User) ? "—" : evt.User)</dd>
+
+                                                    <dt>Адрес источника</dt>
+                                                    <dd class="mono text-xs">@(string.IsNullOrEmpty(evt.SourceIp) ? "—" : evt.SourceIp)</dd>
+
+                                                    <dt>Адрес назначения</dt>
+                                                    <dd class="mono text-xs">@(string.IsNullOrEmpty(evt.DestIp) ? "—" : evt.DestIp)</dd>
+
+                                                    <dt>Процесс</dt>
+                                                    <dd class="mono text-xs">
+                                                        @if (string.IsNullOrEmpty(evt.ProcessName) && evt.Pid == 0)
+                                                        {
+                                                            <span class="text-faint">—</span>
+                                                        }
+                                                        else
+                                                        {
+                                                            @($"{evt.ProcessName} (PID {evt.Pid})")
+                                                        }
+                                                    </dd>
+
+                                                    <dt>Время события</dt>
+                                                    <dd>@Display.FullTime(evt.Timestamp)</dd>
+
+                                                    <dt>Получено Core</dt>
+                                                    <dd>@Display.FullTime(evt.ReceivedAt)</dd>
+                                                </dl>
+                                            </div>
+
+                                            <div>
+                                                <div class="text-xs text-muted mb-1">Исходные поля источника</div>
+                                                @if (string.IsNullOrWhiteSpace(evt.RawFieldsJson) || evt.RawFieldsJson == "{}")
+                                                {
+                                                    <div class="text-sm text-faint">Источник не передал дополнительных полей.</div>
+                                                }
+                                                else
+                                                {
+                                                    <pre class="code-block">@PrettyJson(evt.RawFieldsJson)</pre>
+                                                }
+                                            </div>
+                                        </div>
+                                    </td>
+                                </tr>
+                            }
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </ChildContent>
+</Panel>
+
+@code {
+    private List<SecurityEvent> _events = [];
+    private List<string> _agentNames = [];
+    private List<string> _categories = [];
+
+    private long _totalCount;
+    private int _criticalCount;
+    private int _highCount;
+    private int _lastHourCount;
+
+    private DateTime _loadedAt = DateTime.UtcNow;
+    private long? _expandedId;
+
+    private string _search = string.Empty;
+    private string _agentFilter = string.Empty;
+    private string _severityFilter = string.Empty;
+    private string _categoryFilter = string.Empty;
+
+    private const int PageSize = 200;
+
+    private bool HasFilters =>
+        !string.IsNullOrWhiteSpace(_search) ||
+        !string.IsNullOrEmpty(_agentFilter) ||
+        !string.IsNullOrEmpty(_severityFilter) ||
+        !string.IsNullOrEmpty(_categoryFilter);
+
+    [SupplyParameterFromQuery(Name = "agent")]
+    private string? AgentIdFromQuery { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Переход со страницы узла: сразу фильтруем по этому агенту.
+        if (!string.IsNullOrEmpty(AgentIdFromQuery) &&
+            int.TryParse(AgentIdFromQuery, out var agentDbId))
+        {
+            var agent = await Db.Agents
+                .AsNoTracking()
+                .FirstOrDefaultAsync(a => a.Id == agentDbId);
+
+            if (agent is not null) _agentFilter = agent.AgentId;
+        }
+
+        await LoadReferenceDataAsync();
+
+        // Базовый класс загрузит данные и запустит цикл обновления.
+        await base.OnInitializedAsync();
+    }
+
+    protected override Task LoadAsync() => RefreshAsync();
+
+    private async Task LoadReferenceDataAsync()
+    {
+        _agentNames = await Db.Events
+            .AsNoTracking()
+            .Select(e => e.AgentName)
+            .Distinct()
+            .OrderBy(n => n)
+            .ToListAsync();
+
+        _categories = await Db.Events
+            .AsNoTracking()
+            .Where(e => e.Category != "")
+            .Select(e => e.Category)
+            .Distinct()
+            .OrderBy(c => c)
+            .ToListAsync();
+    }
+
+    private async Task RefreshAsync()
+    {
+        _totalCount = await Db.Events.LongCountAsync();
+        _criticalCount = await Db.Events.CountAsync(e => e.Severity == EventSeverity.Critical);
+        _highCount = await Db.Events.CountAsync(e => e.Severity == EventSeverity.High);
+
+        var sinceHour = DateTime.UtcNow.AddHours(-1);
+        _lastHourCount = await Db.Events.CountAsync(e => e.Timestamp >= sinceHour);
+
+        var query = Db.Events.AsNoTracking().AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(_search))
+        {
+            var term = _search.Trim();
+            query = query.Where(e =>
+                e.Message.Contains(term) ||
+                e.User.Contains(term) ||
+                e.SourceIp.Contains(term) ||
+                e.DestIp.Contains(term) ||
+                e.ProcessName.Contains(term) ||
+                e.AgentName.Contains(term));
+        }
+
+        if (!string.IsNullOrEmpty(_agentFilter))
+            query = query.Where(e => e.AgentName == _agentFilter);
+
+        if (!string.IsNullOrEmpty(_severityFilter) &&
+            Enum.TryParse<EventSeverity>(_severityFilter, out var severity))
+        {
+            query = query.Where(e => e.Severity == severity);
+        }
+
+        if (!string.IsNullOrEmpty(_categoryFilter))
+            query = query.Where(e => e.Category == _categoryFilter);
+
+        _events = await query
+            .OrderByDescending(e => e.Timestamp)
+            .Take(PageSize)
+            .ToListAsync();
+
+        _loadedAt = DateTime.UtcNow;
+    }
+
+    private void ToggleDetails(long id) =>
+        _expandedId = _expandedId == id ? null : id;
+
+    /// <summary>
+    /// Готовит полный текст события для копирования или выгрузки в файл.
+    ///
+    /// Оператору часто нужно перенести событие в отчёт или заявку, поэтому
+    /// отдаём не только сообщение, но и все опознавательные признаки
+    /// и исходные поля источника — в виде, пригодном для вставки в текст.
+    /// </summary>
+    private static string BuildFullText(SecurityEvent evt)
+    {
+        var sb = new System.Text.StringBuilder();
+
+        sb.AppendLine("СОБЫТИЕ ИНФОРМАЦИОННОЙ БЕЗОПАСНОСТИ");
+        sb.AppendLine(new string('=', 60));
+        sb.AppendLine($"Время события     : {Display.FullTime(evt.Timestamp)}");
+        sb.AppendLine($"Получено Core     : {Display.FullTime(evt.ReceivedAt)}");
+        sb.AppendLine($"Идентификатор     : {evt.EventUid}");
+        sb.AppendLine($"Узел              : {evt.AgentName}");
+        sb.AppendLine($"Источник          : {evt.Source}");
+        sb.AppendLine($"Категория         : {evt.Category}");
+        sb.AppendLine($"Действие          : {evt.Action}");
+        sb.AppendLine($"Важность          : {SeverityLabel(evt.Severity)}");
+        sb.AppendLine($"Результат         : {OutcomeLabel(evt.Outcome)}");
+
+        if (!string.IsNullOrEmpty(evt.User))
+            sb.AppendLine($"Пользователь      : {evt.User}");
+
+        if (!string.IsNullOrEmpty(evt.SourceIp))
+            sb.AppendLine($"Адрес источника   : {evt.SourceIp}");
+
+        if (!string.IsNullOrEmpty(evt.DestIp))
+            sb.AppendLine($"Адрес назначения  : {evt.DestIp}");
+
+        if (!string.IsNullOrEmpty(evt.ProcessName) || evt.Pid != 0)
+            sb.AppendLine($"Процесс           : {evt.ProcessName} (PID {evt.Pid})");
+
+        sb.AppendLine();
+        sb.AppendLine("СООБЩЕНИЕ");
+        sb.AppendLine(new string('-', 60));
+        sb.AppendLine(evt.Message);
+
+        if (!string.IsNullOrWhiteSpace(evt.RawFieldsJson) && evt.RawFieldsJson != "{}")
+        {
+            sb.AppendLine();
+            sb.AppendLine("ИСХОДНЫЕ ПОЛЯ ИСТОЧНИКА");
+            sb.AppendLine(new string('-', 60));
+            sb.AppendLine(PrettyJson(evt.RawFieldsJson));
+        }
+
+        return sb.ToString();
+    }
+
+    /// <summary>Имя файла для выгрузки события.</summary>
+    private static string FileNameFor(SecurityEvent evt)
+    {
+        var stamp = evt.Timestamp.ToLocalTime().ToString("yyyyMMdd-HHmmss");
+        var uid = string.IsNullOrEmpty(evt.EventUid) ? evt.Id.ToString() : evt.EventUid;
+        // Убираем из идентификатора всё, что недопустимо в имени файла.
+        var safe = new string(uid.Where(char.IsLetterOrDigit).ToArray());
+        if (safe.Length > 32) safe = safe[..32];
+        return $"event-{stamp}-{safe}.txt";
+    }
+
+    private static string SeverityLabel(EventSeverity severity) => severity switch
+    {
+        EventSeverity.Critical => "Критическая",
+        EventSeverity.High => "Высокая",
+        EventSeverity.Medium => "Средняя",
+        EventSeverity.Low => "Низкая",
+        _ => "Информация"
+    };
+
+    private void ResetFilters()
+    {
+        _search = string.Empty;
+        _agentFilter = string.Empty;
+        _severityFilter = string.Empty;
+        _categoryFilter = string.Empty;
+    }
+
+    private static string OutcomeLabel(string outcome) => outcome switch
+    {
+        "success" => "Успешно",
+        "failure" => "Неудача",
+        _ => "Неизвестно"
+    };
+
+    /// <summary>Форматирует JSON источника для читаемого вывода.</summary>
+    private static string PrettyJson(string json)
+    {
+        try
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(json);
+            return System.Text.Json.JsonSerializer.Serialize(
+                document,
+                new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+        }
+        catch
+        {
+            return json;
+        }
+    }
+}

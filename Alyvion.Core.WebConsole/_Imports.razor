@@ -1,0 +1,25 @@
+@using System.Net.Http
+@using System.Net.Http.Json
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.AspNetCore.Components.Routing
+@using Microsoft.AspNetCore.Components.Web
+@using static Microsoft.AspNetCore.Components.Web.RenderMode
+@using Microsoft.AspNetCore.Components.Web.Virtualization
+@using Microsoft.JSInterop
+@using Microsoft.EntityFrameworkCore
+@using Microsoft.Extensions.Options
+
+@* Доменные модели и доступ к данным *@
+@using Alyvion.Core.Data
+@using Alyvion.Core.Data.Models
+
+@* Службы Core: реестр подключений, реагирование, аудит *@
+@using Alyvion.Core.Server.Configuration
+@using Alyvion.Core.Server.Services
+
+@* Собственные пространства имён консоли *@
+@using Alyvion.Core.WebConsole
+@using Alyvion.Core.WebConsole.Components
+@using Alyvion.Core.WebConsole.Components.Layout
+@using Alyvion.Core.WebConsole.Ui
+@using Alyvion.Core.WebConsole.Ui.Components

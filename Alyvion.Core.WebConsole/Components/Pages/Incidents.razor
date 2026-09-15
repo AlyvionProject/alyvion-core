@@ -1,0 +1,262 @@
+@page "/incidents"
+@inject AlyvionDbContext Db
+@inject NavigationManager Nav
+
+@*
+    Инциденты — результат работы движков корреляции и обнаружения,
+    объединённый в отдельные сущности с историей развития.
+*@
+
+<PageTitle>Инциденты — Alyvion</PageTitle>
+
+<div class="page-header">
+    <div class="page-header-text">
+        <h1 class="page-title">Инциденты</h1>
+        <p class="page-subtitle">
+            Инциденты информационной безопасности: обнаруженные сценарии,
+            оценка риска, история развития и связанные действия реагирования.
+        </p>
+    </div>
+    <div class="page-actions">
+        <span class="badge badge-demo">Демонстрационные данные</span>
+    </div>
+</div>
+
+<div class="stat-grid">
+    <StatTile Label="Новые" Value="@_newCount.ToString()" Icon="inbox" AccentColor="var(--accent)" />
+    <StatTile Label="В работе" Value="@_investigatingCount.ToString()" Icon="activity" AccentColor="var(--st-degraded)" />
+    <StatTile Label="Локализованы" Value="@_containedCount.ToString()" Icon="shield-check" AccentColor="var(--cyan)" />
+    <StatTile Label="Устранены" Value="@_resolvedCount.ToString()" Icon="check-circle" AccentColor="var(--st-online)" />
+</div>
+
+<div class="notice notice-info mb-2">
+    <span class="notice-icon"><Icon Name="info" Size="15" /></span>
+    <span>
+        Движки корреляции и обнаружения находятся в разработке. Инциденты
+        формируются только по результатам анализа событий, поэтому до ввода
+        этих подсистем в работу список остаётся пустым.
+    </span>
+</div>
+
+<Panel Flush="true">
+    <ChildContent>
+        <div class="filter-bar">
+            <div class="search-box">
+                <span class="search-icon"><Icon Name="search" Size="14" /></span>
+                <input class="input" placeholder="Поиск по номеру, названию, узлу или правилу…"
+                       @bind="_search" @bind:event="oninput" />
+            </div>
+
+            <select class="select" style="width:auto;min-width:170px;" @bind="_statusFilter">
+                <option value="">Все статусы</option>
+                <option value="@IncidentStatus.New">Новые</option>
+                <option value="@IncidentStatus.Investigating">В работе</option>
+                <option value="@IncidentStatus.Contained">Локализованы</option>
+                <option value="@IncidentStatus.Resolved">Устранены</option>
+                <option value="@IncidentStatus.FalsePositive">Ложные</option>
+            </select>
+
+            <select class="select" style="width:auto;min-width:170px;" @bind="_priorityFilter">
+                <option value="">Все приоритеты</option>
+                <option value="@IncidentPriority.Critical">Критический</option>
+                <option value="@IncidentPriority.High">Высокий</option>
+                <option value="@IncidentPriority.Medium">Средний</option>
+                <option value="@IncidentPriority.Low">Низкий</option>
+            </select>
+
+            @if (HasFilters)
+            {
+                <button class="btn btn-sm btn-ghost" @onclick="ResetFilters">
+                    <Icon Name="x-circle" Size="13" /> Сбросить
+                </button>
+            }
+
+            <span class="filter-count">Показано: @Filtered.Count из @_incidents.Count</span>
+        </div>
+
+        @if (_incidents.Count == 0)
+        {
+            <EmptyState Icon="shield-check"
+                        Title="Инцидентов нет"
+                        Text="Инциденты создаются автоматически при срабатывании правил обнаружения." />
+        }
+        else if (Filtered.Count == 0)
+        {
+            <EmptyState Icon="search"
+                        Title="Ничего не найдено"
+                        Text="Измените условия поиска или сбросьте фильтры." />
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="data">
+                    <thead>
+                        <tr>
+                            <th>Номер</th>
+                            <th>Инцидент</th>
+                            <th>Приоритет</th>
+                            <th>Статус</th>
+                            <th class="cell-right">Риск</th>
+                            <th>Узел</th>
+                            <th>Правило</th>
+                            <th>MITRE</th>
+                            <th class="cell-right">Событий</th>
+                            <th class="cell-right">Реагирований</th>
+                            <th>Создан</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var incident in Filtered)
+                        {
+                            <tr class="clickable @RowClass(incident)" @onclick="() => Open(incident.Id)">
+                                <td class="cell-mono cell-nowrap text-secondary">@incident.Number</td>
+
+                                <td>
+                                    <div class="flex items-center gap-1">
+                                        <span class="cell-strong">@Display.Truncate(incident.Title, 62)</span>
+                                    </div>
+                                    @if (!string.IsNullOrEmpty(incident.AssignedTo))
+                                    {
+                                        <div class="text-xs text-faint">
+                                            назначен: @incident.AssignedTo
+                                        </div>
+                                    }
+                                </td>
+
+                                <td>
+                                    <StatusBadge Text="@Display.PriorityLabel(incident.Priority)"
+                                                 CssClass="@Display.PriorityClass(incident.Priority)" />
+                                </td>
+
+                                <td>
+                                    <StatusBadge Text="@Display.IncidentStatusLabel(incident.Status)"
+                                                 CssClass="@Display.IncidentStatusClass(incident.Status)" />
+                                </td>
+
+                                <td class="cell-right">
+                                    <span class="cell-mono fw-600"
+                                          style="color:@Display.SeverityColor(ScoreToSeverity(incident.RiskScore))">
+                                        @incident.RiskScore
+                                    </span>
+                                </td>
+
+                                <td class="text-secondary text-xs cell-nowrap">@incident.AgentName</td>
+                                <td class="text-muted text-xs">@Display.Truncate(incident.RuleName, 30)</td>
+
+                                <td>
+                                    @if (string.IsNullOrEmpty(incident.MitreTechnique))
+                                    {
+                                        <span class="text-faint">—</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="chip mono">@incident.MitreTechnique</span>
+                                    }
+                                </td>
+
+                                <td class="cell-right cell-mono">@incident.EventCount</td>
+                                <td class="cell-right cell-mono">@incident.ResponseCount</td>
+
+                                <td class="cell-muted text-xs cell-nowrap" title="@Display.FullTime(incident.CreatedAt)">
+                                    @Display.Ago(incident.CreatedAt)
+                                </td>
+
+                                <td class="cell-right">
+                                    <span class="btn btn-sm btn-ghost">
+                                        <Icon Name="chevron-right" Size="13" />
+                                    </span>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </ChildContent>
+</Panel>
+
+@code {
+    private List<Incident> _incidents = [];
+
+    private int _newCount;
+    private int _investigatingCount;
+    private int _containedCount;
+    private int _resolvedCount;
+
+    private string _search = string.Empty;
+    private string _statusFilter = string.Empty;
+    private string _priorityFilter = string.Empty;
+
+    private bool HasFilters =>
+        !string.IsNullOrWhiteSpace(_search) ||
+        !string.IsNullOrEmpty(_statusFilter) ||
+        !string.IsNullOrEmpty(_priorityFilter);
+
+    private List<Incident> Filtered => _incidents
+        .Where(MatchesStatus)
+        .Where(MatchesPriority)
+        .Where(MatchesSearch)
+        .ToList();
+
+    private bool MatchesStatus(Incident incident) =>
+        string.IsNullOrEmpty(_statusFilter) ||
+        (Enum.TryParse<IncidentStatus>(_statusFilter, out var status) && incident.Status == status);
+
+    private bool MatchesPriority(Incident incident) =>
+        string.IsNullOrEmpty(_priorityFilter) ||
+        (Enum.TryParse<IncidentPriority>(_priorityFilter, out var priority) && incident.Priority == priority);
+
+    private bool MatchesSearch(Incident incident)
+    {
+        if (string.IsNullOrWhiteSpace(_search)) return true;
+
+        var term = _search.Trim();
+        return incident.Number.Contains(term, StringComparison.OrdinalIgnoreCase)
+            || incident.Title.Contains(term, StringComparison.OrdinalIgnoreCase)
+            || incident.AgentName.Contains(term, StringComparison.OrdinalIgnoreCase)
+            || incident.RuleName.Contains(term, StringComparison.OrdinalIgnoreCase)
+            || incident.Tags.Contains(term, StringComparison.OrdinalIgnoreCase)
+            || incident.MitreTechnique.Contains(term, StringComparison.OrdinalIgnoreCase);
+    }
+
+    protected override async Task OnInitializedAsync() => await RefreshAsync();
+
+    private async Task RefreshAsync()
+    {
+        _incidents = await Db.Incidents
+            .AsNoTracking()
+            .OrderByDescending(i => i.CreatedAt)
+            .ToListAsync();
+
+        _newCount = _incidents.Count(i => i.Status == IncidentStatus.New);
+        _investigatingCount = _incidents.Count(i => i.Status == IncidentStatus.Investigating);
+        _containedCount = _incidents.Count(i => i.Status == IncidentStatus.Contained);
+        _resolvedCount = _incidents.Count(i => i.Status == IncidentStatus.Resolved);
+    }
+
+    private void ResetFilters()
+    {
+        _search = string.Empty;
+        _statusFilter = string.Empty;
+        _priorityFilter = string.Empty;
+    }
+
+    private void Open(int id) => Nav.NavigateTo($"incidents/{id}");
+
+    private static string RowClass(Incident incident) => incident.Priority switch
+    {
+        IncidentPriority.Critical => "row-critical",
+        IncidentPriority.High => "row-high",
+        IncidentPriority.Medium => "row-medium",
+        _ => string.Empty
+    };
+
+    private static EventSeverity ScoreToSeverity(int score) => score switch
+    {
+        >= 85 => EventSeverity.Critical,
+        >= 65 => EventSeverity.High,
+        >= 40 => EventSeverity.Medium,
+        _ => EventSeverity.Low
+    };
+}

@@ -7,20 +7,20 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <Protobuf Include="Protos\events.proto" GrpcServices="Server" />
-  </ItemGroup>
-
-  <ItemGroup>
     <PackageReference Include="Grpc.AspNetCore" Version="2.64.0" />
+    <!--
+      Нужен только инструментам EF Core при создании миграций
+      (см. README: dotnet ef migrations add). В готовую сборку не попадает.
+    -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.12">
-      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.12" />
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Alyvion.Core.Data\Alyvion.Core.Data.csproj" />
+    <!-- Вся логика приёма данных живёт в разделяемой библиотеке Core. -->
+    <ProjectReference Include="..\Alyvion.Core.Server\Alyvion.Core.Server.csproj" />
   </ItemGroup>
 
 </Project>

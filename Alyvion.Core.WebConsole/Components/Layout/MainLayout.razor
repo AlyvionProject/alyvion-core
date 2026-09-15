@@ -1,23 +1,39 @@
-﻿@inherits LayoutComponentBase
+@inherits LayoutComponentBase
 
-<div class="page">
-    <div class="sidebar">
+@*
+    Каркас консоли оператора: постоянное боковое меню и верхняя панель,
+    изменяется только область содержимого.
+*@
+
+<div class="app-shell">
+    <aside class="app-sidebar">
         <NavMenu />
-    </div>
+    </aside>
 
-    <main>
-        <div class="top-row px-4">
-            <a href="https://learn.microsoft.com/aspnet/core/" target="_blank">About</a>
-        </div>
+    <div class="app-main">
+        <TopBar />
 
-        <article class="content px-4">
+        <main class="app-content">
             @Body
-        </article>
-    </main>
+        </main>
+    </div>
 </div>
 
 <div id="blazor-error-ui" data-nosnippet>
-    An unhandled error has occurred.
-    <a href="." class="reload">Reload</a>
+    Произошла непредвиденная ошибка.
+    <a href="." class="reload">Перезагрузить</a>
     <span class="dismiss">🗙</span>
 </div>
+
+@*
+    Окно переподключения к Core — ОБЯЗАТЕЛЬНО к отрисовке.
+
+    Если элемента #components-reconnect-modal нет в разметке, Blazor
+    создаёт своё окно сам: с английским текстом и без оформления.
+    В тёмной теме это выглядит как белый прямоугольник, на котором
+    светло-серый текст почти не читается.
+
+    Отрисовывая элемент здесь, мы получаем своё оформление
+    (раздел 21 в css/alvion.css) и русский текст.
+*@
+<ReconnectModal />

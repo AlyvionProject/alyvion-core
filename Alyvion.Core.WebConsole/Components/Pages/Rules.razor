@@ -1,0 +1,371 @@
+@page "/rules"
+@inject AlyvionDbContext Db
+@inject IAuditService Audit
+@inject ILogger<Rules> Logger
+
+@*
+    Правила обнаружения.
+
+    ВАЖНО: движок исполнения правил (Detection Engine) находится в разработке.
+    На этой странице правила хранятся, отображаются и редактируются, но
+    автоматически НЕ применяются к потоку событий. Условия показаны как
+    декларативное описание логики для оператора.
+*@
+
+<PageTitle>Правила обнаружения — Alyvion</PageTitle>
+
+<div class="page-header">
+    <div class="page-header-text">
+        <h1 class="page-title">Правила обнаружения</h1>
+        <p class="page-subtitle">
+            Правила описывают условия, при которых события считаются подозрительными,
+            и определяют реакцию системы: создание инцидента и автоматическое
+            действие на узле.
+        </p>
+    </div>
+</div>
+
+<div class="notice notice-warn mb-2">
+    <span class="notice-icon"><Icon Name="alert-triangle" Size="15" /></span>
+    <span>
+        <strong>Движок правил в разработке.</strong>
+        Правила хранятся и настраиваются, но ещё не применяются к потоку событий
+        автоматически. Срабатывания и статистика на этой странице —
+        демонстрационные.
+    </span>
+</div>
+
+<div class="stat-grid">
+    <StatTile Label="Всего правил" Value="@_rules.Count.ToString()" Icon="rules" AccentColor="var(--accent)" />
+    <StatTile Label="Включено" Value="@_rules.Count(r => r.Enabled).ToString()" Icon="check-circle" AccentColor="var(--st-online)" />
+    <StatTile Label="Отключено" Value="@_rules.Count(r => !r.Enabled).ToString()" Icon="ban" AccentColor="var(--st-offline)" />
+    <StatTile Label="С автоматическим реагированием"
+              Value="@_rules.Count(r => r.AutoResponseAction != ResponseActionType.Unspecified).ToString()"
+              Icon="zap"
+              AccentColor="var(--sev-high)" />
+</div>
+
+<Panel Flush="true">
+    <ChildContent>
+        <div class="filter-bar">
+            <div class="search-box">
+                <span class="search-icon"><Icon Name="search" Size="14" /></span>
+                <input class="input" placeholder="Поиск по названию, коду, категории или технике MITRE…"
+                       @bind="_search" @bind:event="oninput" />
+            </div>
+
+            <select class="select" style="width:auto;min-width:170px;" @bind="_categoryFilter">
+                <option value="">Все категории</option>
+                @foreach (var category in Categories)
+                {
+                    <option value="@category">@category</option>
+                }
+            </select>
+
+            <select class="select" style="width:auto;min-width:160px;" @bind="_stateFilter">
+                <option value="">Все состояния</option>
+                <option value="enabled">Только включённые</option>
+                <option value="disabled">Только отключённые</option>
+            </select>
+
+            @if (HasFilters)
+            {
+                <button class="btn btn-sm btn-ghost" @onclick="ResetFilters">
+                    <Icon Name="x-circle" Size="13" /> Сбросить
+                </button>
+            }
+
+            <span class="filter-count">Показано: @Filtered.Count из @_rules.Count</span>
+        </div>
+
+        @if (_rules.Count == 0)
+        {
+            <EmptyState Icon="rules" Title="Правил нет" Text="Правила обнаружения ещё не заданы." />
+        }
+        else if (Filtered.Count == 0)
+        {
+            <EmptyState Icon="search" Title="Ничего не найдено" Text="Измените условия поиска." />
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="data">
+                    <thead>
+                        <tr>
+                            <th>Состояние</th>
+                            <th>Правило</th>
+                            <th>Категория</th>
+                            <th>Условие</th>
+                            <th class="cell-right">Порог</th>
+                            <th>Уровень</th>
+                            <th class="cell-right">Риск</th>
+                            <th>MITRE</th>
+                            <th>Автореагирование</th>
+                            <th class="cell-right">Срабатываний</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var rule in Filtered)
+                        {
+                            <tr class="@(rule.Enabled ? null : "text-faint")">
+                                <td>
+                                    <button class="btn btn-sm @(rule.Enabled ? "btn-primary" : "btn-ghost")"
+                                            title="@(rule.Enabled ? "Отключить правило" : "Включить правило")"
+                                            @onclick="() => ToggleRuleAsync(rule)">
+                                        <Icon Name="@(rule.Enabled ? "check-circle" : "ban")" Size="13" />
+                                    </button>
+                                </td>
+
+                                <td>
+                                    <div class="cell-strong">@rule.Name</div>
+                                    <div class="mono text-xs text-faint">@rule.Code</div>
+                                </td>
+
+                                <td>
+                                    <span class="chip">@rule.Category</span>
+                                </td>
+
+                                <td class="cell-truncate mono text-xs text-muted" title="@rule.Condition">
+                                    @rule.Condition
+                                </td>
+
+                                <td class="cell-right cell-mono text-xs">@rule.Threshold</td>
+
+                                <td>
+                                    <StatusBadge Text="@Display.SeverityLabel(rule.Severity)"
+                                                 CssClass="@Display.SeverityClass(rule.Severity)" />
+                                </td>
+
+                                <td class="cell-right cell-mono">@rule.RiskContribution</td>
+
+                                <td>
+                                    @if (string.IsNullOrEmpty(rule.MitreTechnique))
+                                    {
+                                        <span class="text-faint">—</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="chip mono">@rule.MitreTechnique</span>
+                                    }
+                                </td>
+
+                                <td>
+                                    @if (rule.AutoResponseAction == ResponseActionType.Unspecified)
+                                    {
+                                        <span class="text-faint text-xs">только инцидент</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="flex items-center gap-1 text-xs">
+                                            <Icon Name="@Display.ActionIcon(rule.AutoResponseAction)" Size="12" />
+                                            @Display.ActionShortLabel(rule.AutoResponseAction)
+                                            @if (rule.RequireApproval)
+                                            {
+                                                <span class="badge badge-medium" title="Требуется подтверждение оператора">подтв.</span>
+                                            }
+                                        </span>
+                                    }
+                                </td>
+
+                                <td class="cell-right cell-mono">
+                                    @rule.TriggerCount
+                                    @if (rule.LastTriggeredAt is { } last)
+                                    {
+                                        <div class="text-xs text-faint" title="@Display.FullTime(last)">
+                                            @Display.Ago(last)
+                                        </div>
+                                    }
+                                </td>
+
+                                <td class="cell-right">
+                                    <button class="btn btn-sm btn-ghost" @onclick="() => ShowDetails(rule)">
+                                        <Icon Name="eye" Size="13" />
+                                    </button>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </ChildContent>
+</Panel>
+
+@if (_selected is not null)
+{
+    <div style="position:fixed;inset:0;background:rgba(4,7,12,.72);backdrop-filter:blur(3px);z-index:100;
+                display:flex;align-items:center;justify-content:center;padding:1.5rem;"
+         @onclick="() => _selected = null">
+        <div style="width:100%;max-width:720px;max-height:88vh;overflow-y:auto;"
+             @onclick:stopPropagation="true">
+            <Panel Title="@_selected.Name" Subtitle="@_selected.Code" Icon="rules">
+                <Actions>
+                    <button class="btn btn-sm btn-ghost" @onclick="() => _selected = null">
+                        <Icon Name="x-circle" Size="14" />
+                    </button>
+                </Actions>
+
+                <ChildContent>
+                    <p class="text-secondary">@_selected.Description</p>
+
+                    <div class="text-xs text-muted mt-2 mb-1">Условие срабатывания</div>
+                    <pre class="mono text-xs" style="margin:0 0 1rem;padding:0.7rem;background:var(--bg-base);border:1px solid var(--border);border-radius:var(--radius-sm);overflow-x:auto;color:var(--text-secondary);white-space:pre-wrap;">@_selected.Condition</pre>
+
+                    <dl class="kv">
+                        <dt>Категория</dt>
+                        <dd>@_selected.Category</dd>
+
+                        <dt>Окно корреляции</dt>
+                        <dd>@_selected.WindowSeconds с</dd>
+
+                        <dt>Порог срабатывания</dt>
+                        <dd>@_selected.Threshold событий</dd>
+
+                        <dt>Уровень события</dt>
+                        <dd>
+                            <StatusBadge Text="@Display.SeverityLabel(_selected.Severity)"
+                                         CssClass="@Display.SeverityClass(_selected.Severity)" />
+                        </dd>
+
+                        <dt>Вклад в риск</dt>
+                        <dd>@_selected.RiskContribution</dd>
+
+                        <dt>Техника MITRE ATT&CK</dt>
+                        <dd class="mono">@(string.IsNullOrEmpty(_selected.MitreTechnique) ? "—" : _selected.MitreTechnique)</dd>
+
+                        <dt>Автоматическое действие</dt>
+                        <dd>
+                            @if (_selected.AutoResponseAction == ResponseActionType.Unspecified)
+                            {
+                                <span class="text-muted">не задано</span>
+                            }
+                            else
+                            {
+                                <span>@Display.ActionLabel(_selected.AutoResponseAction)</span>
+                                @if (_selected.RequireApproval)
+                                {
+                                    <span class="text-muted"> (с подтверждением оператора)</span>
+                                }
+                            }
+                        </dd>
+
+                        <dt>Срабатываний</dt>
+                        <dd class="mono">@_selected.TriggerCount</dd>
+
+                        <dt>Последнее срабатывание</dt>
+                        <dd>@(_selected.LastTriggeredAt is { } t ? Display.FullTime(t) : "—")</dd>
+
+                        <dt>Создано</dt>
+                        <dd>@Display.DateTimeShort(_selected.CreatedAt)</dd>
+                    </dl>
+
+                    <div class="notice notice-info mt-2">
+                        <span class="notice-icon"><Icon Name="info" Size="15" /></span>
+                        <span>
+                            Исполнение условий станет доступно после реализации
+                            Detection Engine. Сейчас правило хранит конфигурацию
+                            и отображается оператору.
+                        </span>
+                    </div>
+                </ChildContent>
+            </Panel>
+        </div>
+    </div>
+}
+
+@code {
+    private List<Rule> _rules = [];
+    private Rule? _selected;
+
+    private string _search = string.Empty;
+    private string _categoryFilter = string.Empty;
+    private string _stateFilter = string.Empty;
+
+    private bool HasFilters =>
+        !string.IsNullOrWhiteSpace(_search) ||
+        !string.IsNullOrEmpty(_categoryFilter) ||
+        !string.IsNullOrEmpty(_stateFilter);
+
+    private IEnumerable<string> Categories =>
+        _rules.Select(r => r.Category).Where(c => !string.IsNullOrEmpty(c)).Distinct().OrderBy(c => c);
+
+    private List<Rule> Filtered => _rules
+        .Where(MatchesCategory)
+        .Where(MatchesState)
+        .Where(MatchesSearch)
+        .ToList();
+
+    private bool MatchesCategory(Rule rule) =>
+        string.IsNullOrEmpty(_categoryFilter) || rule.Category == _categoryFilter;
+
+    private bool MatchesState(Rule rule) => _stateFilter switch
+    {
+        "enabled" => rule.Enabled,
+        "disabled" => !rule.Enabled,
+        _ => true
+    };
+
+    private bool MatchesSearch(Rule rule)
+    {
+        if (string.IsNullOrWhiteSpace(_search)) return true;
+
+        var term = _search.Trim();
+        return rule.Name.Contains(term, StringComparison.OrdinalIgnoreCase)
+            || rule.Code.Contains(term, StringComparison.OrdinalIgnoreCase)
+            || rule.Description.Contains(term, StringComparison.OrdinalIgnoreCase)
+            || rule.Category.Contains(term, StringComparison.OrdinalIgnoreCase)
+            || rule.MitreTechnique.Contains(term, StringComparison.OrdinalIgnoreCase);
+    }
+
+    protected override async Task OnInitializedAsync() => await RefreshAsync();
+
+    private async Task RefreshAsync()
+    {
+        _rules = await Db.Rules
+            .AsNoTracking()
+            .OrderByDescending(r => r.Enabled)
+            .ThenBy(r => r.Code)
+            .ToListAsync();
+    }
+
+    private async Task ToggleRuleAsync(Rule rule)
+    {
+        try
+        {
+            var entity = await Db.Rules.FirstOrDefaultAsync(r => r.Id == rule.Id);
+            if (entity is null) return;
+
+            entity.Enabled = !entity.Enabled;
+            entity.UpdatedAt = DateTime.UtcNow;
+            await Db.SaveChangesAsync();
+
+            await Audit.WriteAsync(
+                category: "rule",
+                action: entity.Enabled ? "rule.enabled" : "rule.disabled",
+                message: $"Правило «{entity.Name}» {(entity.Enabled ? "включено" : "отключено")}",
+                target: entity.Code,
+                actor: "operator",
+                severity: entity.Enabled ? "info" : "warning");
+
+            await RefreshAsync();
+
+            // Обновляем открытую карточку, если она относится к этому правилу.
+            if (_selected?.Id == rule.Id)
+                _selected = _rules.FirstOrDefault(r => r.Id == rule.Id);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Ошибка переключения правила {Code}", rule.Code);
+        }
+    }
+
+    private void ShowDetails(Rule rule) => _selected = rule;
+
+    private void ResetFilters()
+    {
+        _search = string.Empty;
+        _categoryFilter = string.Empty;
+        _stateFilter = string.Empty;
+    }
+}

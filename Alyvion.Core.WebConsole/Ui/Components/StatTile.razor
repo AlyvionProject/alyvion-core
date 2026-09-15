@@ -1,0 +1,50 @@
+@namespace Alyvion.Core.WebConsole.Ui.Components
+@using Alyvion.Core.WebConsole.Ui
+
+@*
+    Плитка показателя для верхней части страниц.
+    Значение передаётся строкой — форматирование выполняет вызывающая сторона
+    через Display (это позволяет показывать и числа, и проценты, и проценты+единицы).
+*@
+
+<div class="stat" style="--stat-accent:@AccentColor">
+    <div class="stat-head">
+        <span class="stat-label">@Label</span>
+        @if (!string.IsNullOrEmpty(Icon))
+        {
+            <span class="stat-icon"><Icon Name="@Icon" Size="16" /></span>
+        }
+    </div>
+
+    <div class="stat-value">
+        @Value
+        @if (!string.IsNullOrEmpty(Unit))
+        {
+            <span class="stat-unit">@Unit</span>
+        }
+    </div>
+
+    @if (!string.IsNullOrEmpty(Foot) || Footer is not null)
+    {
+        <div class="stat-foot">
+            @if (Footer is not null)
+            {
+                @Footer
+            }
+            else
+            {
+                @Foot
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public string Value { get; set; } = string.Empty;
+    [Parameter] public string? Unit { get; set; }
+    [Parameter] public string? Icon { get; set; }
+    [Parameter] public string? Foot { get; set; }
+    [Parameter] public string AccentColor { get; set; } = "var(--accent)";
+    [Parameter] public RenderFragment? Footer { get; set; }
+}

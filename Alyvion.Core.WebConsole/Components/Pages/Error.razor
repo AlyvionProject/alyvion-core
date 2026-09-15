@@ -1,35 +1,62 @@
-﻿@page "/Error"
+@page "/error"
 @using System.Diagnostics
 
-<PageTitle>Error</PageTitle>
+<PageTitle>Ошибка — Alyvion</PageTitle>
 
-<h1 class="text-danger">Error.</h1>
-<h2 class="text-danger">An error occurred while processing your request.</h2>
+<div class="error-page">
+    <div class="error-code">500</div>
 
-@if (ShowRequestId)
-{
-    <p>
-        <strong>Request ID:</strong> <code>@RequestId</code>
+    <h1 class="error-title">Внутренняя ошибка Core</h1>
+
+    <p class="error-text">
+        При обработке запроса произошёл сбой. Инцидент зафиксирован в журнале.
+        Попробуйте повторить действие или вернуться на главную страницу.
     </p>
-}
 
-<h3>Development Mode</h3>
-<p>
-    Swapping to <strong>Development</strong> environment will display more detailed information about the error that occurred.
-</p>
-<p>
-    <strong>The Development environment shouldn't be enabled for deployed applications.</strong>
-    It can result in displaying sensitive information from exceptions to end users.
-    For local debugging, enable the <strong>Development</strong> environment by setting the <strong>ASPNETCORE_ENVIRONMENT</strong> environment variable to <strong>Development</strong>
-    and restarting the app.
-</p>
+    @if (ShowRequestId)
+    {
+        <div class="notice notice-info" style="text-align:left;max-width:520px;">
+            <span class="notice-icon"><Icon Name="info" Size="15" /></span>
+            <span>
+                Идентификатор запроса: <span class="mono">@RequestId</span> —
+                укажите его при обращении к администратору.
+            </span>
+        </div>
+    }
 
-@code{
+    <div class="flex gap-2 mt-2">
+        <a class="btn btn-primary" href="">
+            <Icon Name="home" Size="14" /> На главную
+        </a>
+        <button class="btn" @onclick="() => Nav.NavigateTo(Nav.Uri, forceLoad: true)">
+            <Icon Name="refresh" Size="14" /> Повторить
+        </button>
+    </div>
+
+    @if (IsDevelopment)
+    {
+        <div class="notice notice-warn mt-3" style="text-align:left;max-width:640px;">
+            <span class="notice-icon"><Icon Name="alert-triangle" Size="15" /></span>
+            <span>
+                Режим разработки включён. Подробности исключения выводятся
+                в консоль процесса Core и в окно отладки —
+                <span class="mono">ASPNETCORE_ENVIRONMENT=Development</span>.
+            </span>
+        </div>
+    }
+</div>
+
+@code {
     [CascadingParameter]
     private HttpContext? HttpContext { get; set; }
 
+    [Inject] private NavigationManager Nav { get; set; } = default!;
+    [Inject] private IWebHostEnvironment Environment { get; set; } = default!;
+
     private string? RequestId { get; set; }
+
     private bool ShowRequestId => !string.IsNullOrEmpty(RequestId);
+    private bool IsDevelopment => Environment.IsDevelopment();
 
     protected override void OnInitialized() =>
         RequestId = Activity.Current?.Id ?? HttpContext?.TraceIdentifier;

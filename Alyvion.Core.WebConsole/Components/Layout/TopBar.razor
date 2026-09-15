@@ -1,0 +1,106 @@
+@inherits Alyvion.Core.WebConsole.Ui.LivePageBase
+@inject AlyvionDbContext Db
+@inject NavigationManager Nav
+
+@*
+    Верхняя панель: контекст текущего раздела, сводные показатели
+    и системное время. Служит «шапкой» консоли оператора.
+*@
+
+@*
+    ВАЖНО: все элементы заключены в один контейнер .app-topbar.
+
+    Именно этот класс задаёт горизонтальное расположение (display: flex)
+    и высоту панели. Без общего контейнера элементы становятся соседними
+    блоками и выстраиваются друг под другом — панель «разваливается»,
+    а блок оператора уезжает вниз под содержимое.
+*@
+<div class="app-topbar">
+    <div class="topbar-title">
+        <span class="topbar-eyebrow">Alyvion · @SectionName</span>
+        <span class="topbar-heading">@Heading</span>
+    </div>
+
+    <div class="topbar-spacer"></div>
+
+    <div class="topbar-meta">
+        <span class="topbar-chip" title="Узлы, от которых поступают данные">
+            <Icon Name="agents" Size="14" />
+            <span>Узлов на связи: <strong>@_onlineCount</strong></span>
+        </span>
+
+        <span class="topbar-chip" title="Активные инциденты">
+            <Icon Name="incidents" Size="14" />
+            <span>Активных инцидентов: <strong>@_activeIncidents</strong></span>
+        </span>
+
+        <span class="topbar-clock" title="Системное время">
+            @_clock.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")
+        </span>
+    </div>
+
+    <div class="operator-badge" title="Текущий оператор (демонстрационный режим)">
+        <span class="operator-avatar">ОП</span>
+        <span class="operator-name">Дежурный аналитик</span>
+    </div>
+</div>
+
+@code {
+    private int _onlineCount;
+    private int _activeIncidents;
+    private DateTime _clock = DateTime.UtcNow;
+
+    private string SectionName => Nav.Uri.Split('/', StringSplitOptions.RemoveEmptyEntries).LastOrDefault() switch
+    {
+        "agents" => "Агенты",
+        "events" => "События",
+        "incidents" => "Инциденты",
+        "rules" => "Правила обнаружения",
+        "response" => "Реагирование",
+        "audit" => "Журнал аудита",
+        "settings" => "Параметры",
+        _ => "Обзор"
+    };
+
+    private string Heading => SectionName;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _clock = DateTime.UtcNow;
+
+        // Первый опрос счётчиков выполняет базовый класс (LoadAsync).
+        await base.OnInitializedAsync();
+    }
+
+    /// <summary>
+    /// Часы обновляются раз в секунду, счётчики — не чаще раза в 10 секунд.
+    /// </summary>
+    protected override TimeSpan RefreshInterval => TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// Панель не критична к задержкам, поэтому счётчики опрашиваются редко.
+    /// </summary>
+    protected override async Task LoadAsync()
+    {
+        _clock = DateTime.UtcNow;
+
+        if (DateTime.UtcNow - _lastCountersUpdate < TimeSpan.FromSeconds(10)) return;
+        _lastCountersUpdate = DateTime.UtcNow;
+
+        try
+        {
+            _onlineCount = await Db.Agents.CountAsync(a => a.Status == AgentStatus.Online);
+            _activeIncidents = await Db.Incidents.CountAsync(i =>
+                i.Status == IncidentStatus.New ||
+                i.Status == IncidentStatus.Investigating ||
+                i.Status == IncidentStatus.Contained);
+        }
+        catch (Exception ex)
+        {
+            // Панель не критична: при ошибке показываем последние значения.
+            BaseLogger.LogDebug(ex, "Не удалось обновить счётчики верхней панели");
+        }
+    }
+
+    private DateTime _lastCountersUpdate = DateTime.MinValue;
+}

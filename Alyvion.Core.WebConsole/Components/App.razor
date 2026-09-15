@@ -1,23 +1,61 @@
-﻿<!DOCTYPE html>
-<html lang="en">
+<!DOCTYPE html>
+<html lang="ru">
 
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <base href="/" />
-    <ResourcePreloader />
-    <link rel="stylesheet" href="@Assets["lib/bootstrap/dist/css/bootstrap.min.css"]" />
-    <link rel="stylesheet" href="@Assets["app.css"]" />
-    <link rel="stylesheet" href="@Assets["Alyvion.Core.WebConsole.styles.css"]" />
-    <ImportMap />
-    <link rel="icon" type="image/png" href="favicon.png" />
-    <HeadOutlet />
+
+    <title>Alyvion — консоль оператора</title>
+    <meta name="description" content="Alyvion — распределённое средство защиты информации: мониторинг, анализ и реагирование на события информационной безопасности." />
+    <meta name="color-scheme" content="dark" />
+
+    @*
+        Значок сайта — щит. Отдаём SVG (чёткий на любом размере) с
+        запасными PNG и ICO для браузеров без поддержки SVG.
+    *@
+    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+    <link rel="icon" type="image/png" sizes="180x180" href="favicon.png" />
+    <link rel="alternate icon" href="favicon.ico" />
+
+    @*
+        Шрифты подключаются с внешнего CDN. При отсутствии сети интерфейс
+        остаётся полностью работоспособным: используются системные шрифты
+        из стека --font-sans / --font-mono.
+    *@
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" />
+
+    <link rel="stylesheet" href="css/alvion.css" />
+    @*
+        HeadOutlet интерактивен: иначе заголовок вкладки не меняется
+        при переходах между разделами.
+    *@
+    <HeadOutlet @rendermode="InteractiveServer" />
 </head>
 
 <body>
-    <Routes />
-    <ReconnectModal />
-    <script src="@Assets["_framework/blazor.web.js"]"></script>
+    @*
+        ВАЖНО: режим отрисовки InteractiveServer.
+
+        Без этого атрибута все страницы отдаются как СТАТИЧЕСКИЙ HTML:
+        сервер один раз формирует разметку и на этом заканчивает работу.
+        В результате не работают ни обработчики нажатий, ни автоматическое
+        обновление данных — часы «замирают», а списки меняются только
+        после перезагрузки страницы.
+
+        С этим атрибутом Blazor поднимает постоянное соединение (SignalR)
+        и перерисовывает интерфейс при изменении данных.
+    *@
+    <Routes @rendermode="InteractiveServer" />
+    <script src="_framework/blazor.web.js"></script>
+    @*
+        Прикладные функции (копирование в буфер, выгрузка в файл).
+        Подключаются после Blazor: обработчики нажатий вызывает он же.
+    *@
+    <script src="js/alyvion.js"></script>
 </body>
 
 </html>

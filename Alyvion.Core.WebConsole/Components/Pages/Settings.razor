@@ -1,0 +1,292 @@
+@page "/settings"
+@inject AlyvionDbContext Db
+@inject IOptions<AlyvionOptions> Options
+
+@*
+    Параметры — конфигурация Core, состояние подсистем и сведения
+    о протоколе взаимодействия с агентами.
+*@
+
+<PageTitle>Параметры — Alyvion</PageTitle>
+
+<div class="page-header">
+    <div class="page-header-text">
+        <h1 class="page-title">Параметры</h1>
+        <p class="page-subtitle">
+            Конфигурация Core, состояние компонентов системы и справочная
+            информация о протоколе взаимодействия с агентами.
+        </p>
+    </div>
+</div>
+
+<div class="grid grid-2">
+    <div>
+        @* ---------------- Параметры Core ---------------- *@
+        <Panel Title="Параметры Core" Subtitle="Источник: appsettings.json" Icon="settings">
+            <ChildContent>
+                <dl class="kv">
+                    <dt>Интервал телеметрии</dt>
+                    <dd>@_options.TelemetryIntervalSecs с</dd>
+
+                    <dt>Интервал heartbeat</dt>
+                    <dd>@_options.HeartbeatIntervalSecs с</dd>
+
+                    <dt>Узел «нестабилен» после</dt>
+                    <dd>@_options.AgentDegradedAfterSecs с без связи</dd>
+
+                    <dt>Узел «нет связи» после</dt>
+                    <dd>@_options.AgentOfflineAfterSecs с без связи</dd>
+
+                    <dt>Реагирование разрешено</dt>
+                    <dd>
+                        @if (_options.AllowResponseActions)
+                        {
+                            <span class="text-online">да</span>
+                        }
+                        else
+                        {
+                            <span class="text-critical">нет — команды отклоняются</span>
+                        }
+                    </dd>
+
+                    <dt>Процессов на узел</dt>
+                    <dd>@_options.MaxProcessesPerAgent (ограничение снимка)</dd>
+
+                    <dt>Событий в пакете</dt>
+                    <dd>@_options.MaxEventsPerBatch (ограничение приёма)</dd>
+
+                    <dt>Автомиграции</dt>
+                    <dd>@(_options.AutoMigrate ? "включены" : "выключены")</dd>
+
+                    <dt>Наполнение базы</dt>
+                    <dd>только данные от агентов</dd>
+                </dl>
+
+                <div class="notice notice-info mt-2">
+                    <span class="notice-icon"><Icon Name="info" Size="15" /></span>
+                    <span>
+                        Изменение параметров выполняется в файлах конфигурации
+                        <span class="mono">appsettings.json</span> обоих процессов Core
+                        (gRPC-сервера и консоли) с последующим перезапуском.
+                    </span>
+                </div>
+            </ChildContent>
+        </Panel>
+
+        @* ---------------- Подсистемы ---------------- *@
+        <Panel Title="Подсистемы Core" Subtitle="Готовность компонентов" Icon="cpu">
+            <ChildContent>
+                <div class="flex-col gap-1">
+                    @foreach (var component in _components)
+                    {
+                        <div class="flex items-start gap-2"
+                             style="padding:0.55rem 0.7rem;background:var(--bg-inset);border-radius:var(--radius-sm);border:1px solid var(--border-subtle);">
+                            <span style="color:@(component.Ready ? "var(--st-online)" : "var(--text-faint)");flex-shrink:0;margin-top:2px;">
+                                <Icon Name="@(component.Ready ? "check-circle" : "clock")" Size="14" />
+                            </span>
+
+                            <div class="flex-1">
+                                <div class="text-sm fw-500">@component.Name</div>
+                                <div class="text-xs text-muted">@component.Description</div>
+                            </div>
+
+                            <span class="badge @(component.Ready ? "badge-online" : "badge-offline")">
+                                @(component.Ready ? "готово" : "в разработке")
+                            </span>
+                        </div>
+                    }
+                </div>
+            </ChildContent>
+        </Panel>
+    </div>
+
+    <div>
+        @* ---------------- Протокол ---------------- *@
+        <Panel Title="Протокол взаимодействия" Subtitle="Agent ↔ Core" Icon="network">
+            <ChildContent>
+                <dl class="kv kv-tight">
+                    <dt>Транспорт</dt>
+                    <dd class="mono">gRPC (HTTP/2)</dd>
+
+                    <dt>Схема канала</dt>
+                    <dd>Двунаправленный поток на агента</dd>
+
+                    <dt>Контракт</dt>
+                    <dd class="mono text-xs">proto/alyvion.proto</dd>
+
+                    <dt>Порт gRPC</dt>
+                    <dd class="mono">5050</dd>
+
+                    <dt>Порт консоли</dt>
+                    <dd class="mono">5080</dd>
+
+                    <dt>Защита канала</dt>
+                    <dd>mTLS (взаимная аутентификация по сертификатам)</dd>
+                </dl>
+
+                <div class="text-xs text-muted mt-2 mb-1">Направление Agent → Core</div>
+                <div class="chip-list mb-2">
+                    <span class="chip mono">AgentHello</span>
+                    <span class="chip mono">AgentHeartbeat</span>
+                    <span class="chip mono">TelemetryReport</span>
+                    <span class="chip mono">SecurityEventBatch</span>
+                    <span class="chip mono">ResponseCommandResult</span>
+                </div>
+
+                <div class="text-xs text-muted mb-1">Направление Core → Agent</div>
+                <div class="chip-list">
+                    <span class="chip mono">AgentHelloAck</span>
+                    <span class="chip mono">ResponseCommand</span>
+                    <span class="chip mono">ServerAcknowledgement</span>
+                    <span class="chip mono">ServerPing</span>
+                </div>
+
+                <div class="notice notice-info mt-2">
+                    <span class="notice-icon"><Icon Name="lock" Size="15" /></span>
+                    <span>
+                        Каждый агент имеет собственный сертификат: Core проверяет
+                        подлинность узла, агент — подлинность Core. Секретом
+                        является закрытый ключ, а не сам сертификат.
+                    </span>
+                </div>
+            </ChildContent>
+        </Panel>
+
+        @* ---------------- Хранилище ---------------- *@
+        <Panel Title="Хранилище данных" Subtitle="Состояние базы" Icon="database">
+            <ChildContent>
+                <dl class="kv kv-tight">
+                    <dt>СУБД (прототип)</dt>
+                    <dd class="mono">SQLite</dd>
+
+                    <dt>СУБД (целевая)</dt>
+                    <dd class="mono">PostgreSQL</dd>
+
+                    <dt>Агентов</dt>
+                    <dd class="mono">@_agentCount.ToString("N0")</dd>
+
+                    <dt>Записей процессов</dt>
+                    <dd class="mono">@_processCount.ToString("N0")</dd>
+
+                    <dt>Событий</dt>
+                    <dd class="mono">@_eventCount.ToString("N0")</dd>
+
+                    <dt>Инцидентов</dt>
+                    <dd class="mono">@_incidentCount.ToString("N0")</dd>
+
+                    <dt>Правил</dt>
+                    <dd class="mono">@_ruleCount.ToString("N0")</dd>
+
+                    <dt>Команд реагирования</dt>
+                    <dd class="mono">@_commandCount.ToString("N0")</dd>
+
+                    <dt>Записей аудита</dt>
+                    <dd class="mono">@_auditCount.ToString("N0")</dd>
+                </dl>
+            </ChildContent>
+        </Panel>
+
+        @* ---------------- Операторы ---------------- *@
+        <Panel Title="Операторы" Subtitle="Учётные записи системы" Icon="users" Flush="true">
+            <ChildContent>
+                @if (_operators.Count == 0)
+                {
+                    <EmptyState Icon="users" Title="Операторы не заведены" Text="Учётные записи появятся после настройки." />
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="data">
+                            <thead>
+                                <tr>
+                                    <th>Учётная запись</th>
+                                    <th>Имя</th>
+                                    <th>Роль</th>
+                                    <th>Последний вход</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var oper in _operators)
+                                {
+                                    <tr>
+                                        <td class="mono cell-strong">@oper.Username</td>
+                                        <td class="text-secondary">@oper.DisplayName</td>
+                                        <td>
+                                            <span class="chip">@RoleLabel(oper.Role)</span>
+                                        </td>
+                                        <td class="text-muted text-xs">
+                                            @(oper.LastLoginAt is { } login ? Display.Ago(login) : "не входил")
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+
+                <div class="panel-footer">
+                    <span class="text-xs text-muted">
+                        Аутентификация операторов в прототипе не реализована:
+                        интерфейс работает в демонстрационном режиме.
+                    </span>
+                </div>
+            </ChildContent>
+        </Panel>
+    </div>
+</div>
+
+@code {
+    private AlyvionOptions _options = new();
+
+    private int _agentCount;
+    private int _processCount;
+    private int _eventCount;
+    private int _incidentCount;
+    private int _ruleCount;
+    private int _commandCount;
+    private int _auditCount;
+
+    private List<Operator> _operators = [];
+
+    private sealed record Component(string Name, string Description, bool Ready);
+
+    private static readonly Component[] _components =
+    [
+        new("Event Collector", "Приём событий, телеметрии и heartbeat от агентов по gRPC", true),
+        new("Agent Manager", "Регистрация узлов, контроль состояния связи, учёт возможностей", true),
+        new("Normalization Engine", "Приведение событий разных источников к единой схеме", true),
+        new("Response Manager", "Формирование команд, проверка допустимости, контроль результата", true),
+        new("Audit Log", "Неотчуждаемый журнал значимых действий", true),
+        new("Correlation Engine", "Связывание нескольких событий в один сценарий", false),
+        new("Detection Engine", "Применение правил обнаружения к потоку событий", false),
+        new("ML / Anomaly Engine", "Выявление аномального поведения узлов", false),
+        new("Risk Scoring", "Расчёт оценки риска инцидента по совокупности признаков", false),
+        new("Configuration Manager", "Управление параметрами Core из интерфейса", false)
+    ];
+
+    protected override async Task OnInitializedAsync()
+    {
+        _options = Options.Value;
+
+        _agentCount = await Db.Agents.CountAsync();
+        _processCount = await Db.ProcessRecords.CountAsync();
+        _eventCount = await Db.Events.CountAsync();
+        _incidentCount = await Db.Incidents.CountAsync();
+        _ruleCount = await Db.Rules.CountAsync();
+        _commandCount = await Db.ResponseCommands.CountAsync();
+        _auditCount = await Db.AuditLog.CountAsync();
+
+        _operators = await Db.Operators
+            .AsNoTracking()
+            .OrderBy(o => o.Username)
+            .ToListAsync();
+    }
+
+    private static string RoleLabel(string role) => role switch
+    {
+        "admin" => "Администратор",
+        "analyst" => "Аналитик",
+        "viewer" => "Наблюдатель",
+        _ => role
+    };
+}

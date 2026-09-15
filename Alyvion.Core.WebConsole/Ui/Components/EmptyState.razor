@@ -1,0 +1,33 @@
+@namespace Alyvion.Core.WebConsole.Ui.Components
+
+@*
+    Единое пустое состояние: используется, когда данных нет
+    (агенты ещё не подключились, фильтр ничего не нашёл, журнал пуст).
+*@
+
+<div class="empty">
+    <div class="empty-icon">
+        <Icon Name="@Icon" Size="21" />
+    </div>
+    <div class="empty-title">@Title</div>
+    @if (!string.IsNullOrEmpty(Text) || ChildContent is not null)
+    {
+        <div class="empty-text">
+            @if (ChildContent is not null)
+            {
+                @ChildContent
+            }
+            else
+            {
+                @Text
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = string.Empty;
+    [Parameter] public string? Text { get; set; }
+    [Parameter] public string Icon { get; set; } = "inbox";
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

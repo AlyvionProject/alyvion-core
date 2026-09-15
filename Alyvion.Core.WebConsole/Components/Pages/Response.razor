@@ -1,0 +1,716 @@
+@page "/response"
+@inherits Alyvion.Core.WebConsole.Ui.LivePageBase
+@inject AlyvionDbContext Db
+@inject ResponseDispatcher Dispatcher
+@inject ILogger<Response> Logger
+
+@*
+    Реагирование — центр управления действиями на защищаемых узлах.
+
+    Показывает историю команд, их состояние и позволяет вручную запускать
+    разрешённые действия. Ключевой принцип: Core отправляет только те команды,
+    которые агент объявил в списке своих возможностей.
+*@
+
+<PageTitle>Реагирование — Alyvion</PageTitle>
+
+<div class="page-header">
+    <div class="page-header-text">
+        <h1 class="page-title">Реагирование</h1>
+        <p class="page-subtitle">
+            Управление действиями на защищаемых узлах: блокировка адресов,
+            завершение процессов, изоляция узлов и сбор дополнительной информации.
+        </p>
+    </div>
+    <div class="page-actions">
+        <span class="topbar-clock">Обновлено: @Display.FullTime(_loadedAt)</span>
+    </div>
+</div>
+
+<div class="stat-grid">
+    <StatTile Label="Всего команд" Value="@_totalCount.ToString()" Icon="response" AccentColor="var(--accent)" />
+    <StatTile Label="Выполнено" Value="@_succeededCount.ToString()" Icon="check-circle" AccentColor="var(--st-online)"
+              Foot="@SuccessRate" />
+    <StatTile Label="В процессе" Value="@_inProgressCount.ToString()" Icon="clock" AccentColor="var(--cyan)" />
+    <StatTile Label="Ошибки и отказы" Value="@_failedCount.ToString()" Icon="x-circle" AccentColor="var(--sev-critical)" />
+</div>
+
+<div class="grid grid-2-1">
+    <div>
+        @* ---------------- История команд ---------------- *@
+        <Panel Title="История команд" Subtitle="Все выданные команды реагирования" Icon="response" Flush="true">
+            <ChildContent>
+                <div class="filter-bar">
+                    <div class="search-box">
+                        <span class="search-icon"><Icon Name="search" Size="14" /></span>
+                        <input class="input" placeholder="Поиск по узлу, цели или инициатору…"
+                               @bind="_search" @bind:event="oninput" />
+                    </div>
+
+                    <select class="select" style="width:auto;min-width:170px;" @bind="_statusFilter">
+                        <option value="">Все статусы</option>
+                        <option value="@ResponseCommandStatus.Pending">Ожидают</option>
+                        <option value="@ResponseCommandStatus.Sent">Отправлены</option>
+                        <option value="@ResponseCommandStatus.Succeeded">Выполнены</option>
+                        <option value="@ResponseCommandStatus.Failed">Ошибка</option>
+                        <option value="@ResponseCommandStatus.Rejected">Отклонены</option>
+                        <option value="@ResponseCommandStatus.TimedOut">Тайм-аут</option>
+                    </select>
+
+                    @if (HasFilters)
+                    {
+                        <button class="btn btn-sm btn-ghost" @onclick="ResetFilters">
+                            <Icon Name="x-circle" Size="13" /> Сбросить
+                        </button>
+                    }
+
+                    <span class="filter-count">Показано: @Filtered.Count из @_totalCount</span>
+                </div>
+
+                @if (_totalCount == 0)
+                {
+                    <EmptyState Icon="response"
+                                Title="Команды не выдавались"
+                                Text="Здесь появится история действий реагирования на защищаемых узлах." />
+                }
+                else if (Filtered.Count == 0)
+                {
+                    <EmptyState Icon="search" Title="Ничего не найдено" Text="Измените условия поиска." />
+                }
+                else
+                {
+                    <div class="table-wrap">
+                        <table class="data">
+                            <thead>
+                                <tr>
+                                    <th>Действие</th>
+                                    <th>Цель</th>
+                                    <th>Узел</th>
+                                    <th>Статус</th>
+                                    <th>Инициатор</th>
+                                    <th>Инцидент</th>
+                                    <th>Выдана</th>
+                                    <th class="cell-right">Время</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var command in Filtered)
+                                {
+                                    <tr class="clickable" @onclick="() => Toggle(command.Id)">
+                                        <td class="cell-nowrap">
+                                            <span class="flex items-center gap-1">
+                                                <Icon Name="@Display.ActionIcon(command.Action)" Size="13" />
+                                                <span class="cell-strong">@Display.ActionShortLabel(command.Action)</span>
+                                            </span>
+                                        </td>
+
+                                        <td class="cell-mono text-xs cell-truncate" title="@command.TargetSummary">
+                                            @command.TargetSummary
+                                        </td>
+
+                                        <td class="text-secondary text-xs cell-nowrap">
+                                            @command.AgentName
+                                            @if (OnlineStatus.IsOnline(_onlineIds, command.AgentName))
+                                            {
+                                                <span class="text-online" title="Узел на связи">●</span>
+                                            }
+                                        </td>
+
+                                        <td>
+                                            <StatusBadge Text="@Display.CommandStatusLabel(command.Status)"
+                                                         CssClass="@Display.CommandStatusClass(command.Status)" />
+                                        </td>
+
+                                        <td class="text-muted text-xs cell-nowrap">
+                                            @if (command.Automatic)
+                                            {
+                                                <span class="chip" title="Выдана автоматически">
+                                                    <Icon Name="zap" Size="11" /> авто
+                                                </span>
+                                            }
+                                            else
+                                            {
+                                                @command.IssuedBy
+                                            }
+                                        </td>
+
+                                        <td class="cell-nowrap">
+                                            @if (command.IncidentId is { } incidentId)
+                                            {
+                                                <a class="mono text-xs" href="@($"incidents/{incidentId}")"
+                                                   @onclick:stopPropagation="true">
+                                                    #@incidentId
+                                                </a>
+                                            }
+                                            else
+                                            {
+                                                <span class="text-faint">—</span>
+                                            }
+                                        </td>
+
+                                        <td class="cell-muted text-xs cell-nowrap" title="@Display.FullTime(command.IssuedAt)">
+                                            @Display.Ago(command.IssuedAt)
+                                        </td>
+
+                                        <td class="cell-right cell-mono text-xs">@Display.Duration(command.DurationMs)</td>
+
+                                        <td class="cell-right">
+                                            <span class="text-faint">
+                                                <Icon Name="@(_expandedId == command.Id ? "chevron-down" : "chevron-right")" Size="13" />
+                                            </span>
+                                        </td>
+                                    </tr>
+
+                                    @if (_expandedId == command.Id)
+                                    {
+                                        <tr>
+                                            <td colspan="9" class="event-detail">
+                                                @* Забрать сведения о команде целиком. *@
+                                                <div class="detail-actions">
+                                                    <CopyButton Text="@BuildFullText(command)"
+                                                                Label="Копировать команду"
+                                                                Title="Скопировать все данные команды реагирования" />
+                                                    <CopyButton Text="@BuildFullText(command)"
+                                                                FileName="@FileNameFor(command)"
+                                                                Label="Выгрузить в файл"
+                                                                Title="Сохранить сведения о команде в текстовый файл"
+                                                                IsGhost="true" />
+                                                </div>
+
+                                                <div class="grid grid-2 gap-2">
+                                                    <div>
+                                                        <div class="text-xs text-muted mb-1">Параметры команды</div>
+                                                        <pre class="code-block">@PrettyJson(command.ParametersJson)</pre>
+
+                                                        <dl class="kv kv-tight mt-2">
+                                                            <dt>Идентификатор</dt>
+                                                            <dd class="mono text-xs">@command.CommandUid</dd>
+
+                                                            <dt>Выдана</dt>
+                                                            <dd>@Display.FullTime(command.IssuedAt)</dd>
+
+                                                            @if (command.SentAt is { } sent)
+                                                            {
+                                                                <dt>Отправлена</dt>
+                                                                <dd>@Display.FullTime(sent)</dd>
+                                                            }
+
+                                                            @if (command.CompletedAt is { } completed)
+                                                            {
+                                                                <dt>Завершена</dt>
+                                                                <dd>@Display.FullTime(completed)</dd>
+                                                            }
+
+                                                            @if (command.ApprovedBy is { } approver)
+                                                            {
+                                                                <dt>Подтвердил</dt>
+                                                                <dd>@approver</dd>
+                                                            }
+                                                        </dl>
+                                                    </div>
+
+                                                    <div>
+                                                        <div class="text-xs text-muted mb-1">Результат выполнения</div>
+
+                                                        @if (string.IsNullOrEmpty(command.ResultMessage))
+                                                        {
+                                                            <div class="text-sm text-faint">Результат ещё не получен.</div>
+                                                        }
+                                                        else
+                                                        {
+                                                            <div class="notice @ResultNoticeClass(command)">
+                                                                <span class="notice-icon">
+                                                                    <Icon Name="@ResultIcon(command)" Size="15" />
+                                                                </span>
+                                                                <span>@command.ResultMessage</span>
+                                                            </div>
+                                                        }
+
+                                                        @if (!string.IsNullOrWhiteSpace(command.ResultDetailsJson) &&
+                                                             command.ResultDetailsJson != "{}")
+                                                        {
+                                                            <div class="text-xs text-muted mt-2 mb-1">Дополнительные сведения</div>
+                                                            <pre class="code-block">@PrettyJson(command.ResultDetailsJson)</pre>
+                                                        }
+                                                    </div>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    }
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </ChildContent>
+        </Panel>
+    </div>
+
+    <div>
+        @* ---------------- Ручной запуск ---------------- *@
+        <Panel Title="Ручное реагирование" Subtitle="Выдача команды выбранному узлу" Icon="zap">
+            <ChildContent>
+                @if (_agents.Count == 0)
+                {
+                    <EmptyState Icon="server"
+                                Title="Нет доступных узлов"
+                                Text="Зарегистрируйте агент, чтобы управлять реагированием." />
+                }
+                else
+                {
+                    <div class="flex-col gap-2">
+                        <label class="text-xs text-muted">Целевой узел</label>
+                        <select class="select" @bind="_selectedAgentId" @bind:after="OnAgentChangedAsync">
+                            @foreach (var agent in _agents)
+                            {
+                                <option value="@agent.Id">
+                                    @agent.AgentId@(OnlineStatus.IsOnline(_onlineIds, agent.AgentId) ? " — на связи" : " — нет связи")
+                                </option>
+                            }
+                        </select>
+
+                        @if (_selectedAgent is { } target)
+                        {
+                            <div class="text-xs text-muted">
+                                Возможностей заявлено: @ResponseDispatcher.SupportedActions(target).Count
+                            </div>
+                        }
+
+                        <label class="text-xs text-muted">Действие</label>
+                        <select class="select" @bind="_selectedAction">
+                            @if (SupportedActions.Count == 0)
+                            {
+                                <option value="@ResponseActionType.Unspecified">Нет доступных действий</option>
+                            }
+                            else
+                            {
+                                @foreach (var action in SupportedActions)
+                                {
+                                    <option value="@action">@Display.ActionLabel(action)</option>
+                                }
+                            }
+                        </select>
+
+                        @if (Display.ActionNeedsIp(_selectedAction))
+                        {
+                            <label class="text-xs text-muted">IP-адрес</label>
+                            <input class="input" placeholder="203.0.113.77" @bind="_paramIp" />
+
+                            @if (_selectedAction == ResponseActionType.BlockIp)
+                            {
+                                <label class="text-xs text-muted">Длительность блокировки, секунд</label>
+                                <input class="input" type="number" placeholder="3600" @bind="_paramDuration" />
+                            }
+                        }
+
+                        @if (Display.ActionNeedsPid(_selectedAction))
+                        {
+                            <label class="text-xs text-muted">PID процесса</label>
+                            <input class="input" type="number" placeholder="24817" @bind="_paramPid" />
+                        }
+
+                        @if (Display.ActionNeedsUser(_selectedAction))
+                        {
+                            <label class="text-xs text-muted">Учётная запись</label>
+                            <input class="input" placeholder="svc-backup" @bind="_paramUser" />
+                        }
+
+                        @if (Display.ActionNeedsPath(_selectedAction))
+                        {
+                            <label class="text-xs text-muted">Путь к файлу</label>
+                            <input class="input" placeholder="/etc/ssh/sshd_config" @bind="_paramPath" />
+                        }
+
+                        <label class="text-xs text-muted">Обоснование (для журнала аудита)</label>
+                        <input class="input" placeholder="Например: подтверждённая попытка подбора пароля" @bind="_reason" />
+
+                        <button class="btn btn-primary w-100" disabled="@_issuing" @onclick="IssueAsync">
+                            @if (_issuing)
+                            {
+                                <span class="spinner"></span>
+                                <span>Отправка…</span>
+                            }
+                            else
+                            {
+                                <Icon Name="@Display.ActionIcon(_selectedAction)" Size="14" />
+                                <span>Выдать команду</span>
+                            }
+                        </button>
+                    </div>
+
+                    @if (!string.IsNullOrEmpty(_message))
+                    {
+                        <div class="notice @(_success ? "notice-ok" : "notice-danger") mt-2">
+                            <span class="notice-icon">
+                                <Icon Name="@(_success ? "check-circle" : "x-circle")" Size="15" />
+                            </span>
+                            <span>@_message</span>
+                        </div>
+                    }
+                }
+
+                <div class="notice notice-info mt-2">
+                    <span class="notice-icon"><Icon Name="shield" Size="15" /></span>
+                    <span>
+                        Core отправляет только действия, объявленные агентом при
+                        подключении. Остальные команды отклоняются до отправки и
+                        фиксируются в журнале аудита.
+                    </span>
+                </div>
+            </ChildContent>
+        </Panel>
+
+        @* ---------------- Разрешённые действия ---------------- *@
+        <Panel Title="Виды реагирования" Subtitle="Типизированные действия системы" Icon="settings">
+            <ChildContent>
+                <div class="flex-col gap-1">
+                    @foreach (var action in AllActions)
+                    {
+                        <div class="flex items-center gap-2 text-sm"
+                             style="padding:0.4rem 0.55rem;background:var(--bg-inset);border-radius:var(--radius-sm);border:1px solid var(--border-subtle);">
+                            <span style="color:var(--text-muted);flex-shrink:0;">
+                                <Icon Name="@Display.ActionIcon(action)" Size="13" />
+                            </span>
+                            <span class="flex-1">@Display.ActionLabel(action)</span>
+                            <span class="text-xs text-faint">
+                                @_actionUsage.GetValueOrDefault(action)
+                            </span>
+                        </div>
+                    }
+                </div>
+            </ChildContent>
+        </Panel>
+    </div>
+</div>
+
+@code {
+    private List<ResponseCommand> _commands = [];
+    private List<Agent> _agents = [];
+
+    /// <summary>
+    /// Узлы на связи. Берутся из базы, а не из реестра подключений:
+    /// реестр живёт в процессе приёма данных и консоли не виден.
+    /// </summary>
+    private HashSet<string> _onlineIds = new(StringComparer.OrdinalIgnoreCase);
+
+    private long _totalCount;
+    private int _succeededCount;
+    private int _inProgressCount;
+    private int _failedCount;
+
+    private DateTime _loadedAt = DateTime.UtcNow;
+    private int? _expandedId;
+
+    private string _search = string.Empty;
+    private string _statusFilter = string.Empty;
+
+    private int _selectedAgentId;
+    private ResponseActionType _selectedAction = ResponseActionType.CollectForensics;
+    private string _paramIp = string.Empty;
+    private string _paramPid = string.Empty;
+    private string _paramUser = string.Empty;
+    private string _paramPath = string.Empty;
+    private string _paramDuration = string.Empty;
+    private string _reason = string.Empty;
+
+    private bool _issuing;
+    private bool _success;
+    private string _message = string.Empty;
+
+    private readonly Dictionary<ResponseActionType, int> _actionUsage = [];
+
+    private static readonly ResponseActionType[] AllActions =
+    [
+        ResponseActionType.BlockIp,
+        ResponseActionType.UnblockIp,
+        ResponseActionType.KillProcess,
+        ResponseActionType.DisableUser,
+        ResponseActionType.EnableUser,
+        ResponseActionType.IsolateHost,
+        ResponseActionType.ReleaseHost,
+        ResponseActionType.CollectForensics,
+        ResponseActionType.QuarantineFile,
+        ResponseActionType.PingAction
+    ];
+
+    private bool HasFilters =>
+        !string.IsNullOrWhiteSpace(_search) || !string.IsNullOrEmpty(_statusFilter);
+
+    private Agent? _selectedAgent =>
+        _agents.FirstOrDefault(a => a.Id == _selectedAgentId);
+
+    private IReadOnlyList<ResponseActionType> SupportedActions =>
+        _selectedAgent is null ? [] : ResponseDispatcher.SupportedActions(_selectedAgent);
+
+    private List<ResponseCommand> Filtered => _commands
+        .Where(MatchesStatus)
+        .Where(MatchesSearch)
+        .ToList();
+
+    private string SuccessRate =>
+        _totalCount == 0 ? "нет данных" : $"{_succeededCount * 100.0 / _totalCount:F0}% успешных";
+
+    private bool MatchesStatus(ResponseCommand command) =>
+        string.IsNullOrEmpty(_statusFilter) ||
+        (Enum.TryParse<ResponseCommandStatus>(_statusFilter, out var status) && command.Status == status);
+
+    private bool MatchesSearch(ResponseCommand command)
+    {
+        if (string.IsNullOrWhiteSpace(_search)) return true;
+
+        var term = _search.Trim();
+        return command.AgentName.Contains(term, StringComparison.OrdinalIgnoreCase)
+            || command.TargetSummary.Contains(term, StringComparison.OrdinalIgnoreCase)
+            || command.IssuedBy.Contains(term, StringComparison.OrdinalIgnoreCase)
+            || command.ResultMessage.Contains(term, StringComparison.OrdinalIgnoreCase)
+            || Display.ActionShortLabel(command.Action).Contains(term, StringComparison.OrdinalIgnoreCase);
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAgentsAsync();
+
+        // Базовый класс загрузит историю команд и запустит цикл обновления.
+        await base.OnInitializedAsync();
+    }
+
+    protected override Task LoadAsync() => RefreshAsync();
+
+    private async Task LoadAgentsAsync()
+    {
+        _agents = await Db.Agents
+            .AsNoTracking()
+            .OrderBy(a => a.AgentId)
+            .ToListAsync();
+
+        _onlineIds = await OnlineStatus.GetOnlineIdsAsync(Db);
+
+        if (_agents.Count > 0 && _selectedAgentId == 0)
+        {
+            // По умолчанию выбираем узел, который сейчас на связи.
+            var online = _agents.FirstOrDefault(a => OnlineStatus.IsOnline(_onlineIds, a.AgentId));
+            _selectedAgentId = (online ?? _agents[0]).Id;
+        }
+
+        SyncSelectedAction();
+    }
+
+    /// <summary>
+    /// Удерживает выбранное действие в пределах возможностей узла:
+    /// при смене узла список действий меняется.
+    /// </summary>
+    private void SyncSelectedAction()
+    {
+        var supported = SupportedActions;
+
+        if (supported.Count == 0)
+        {
+            _selectedAction = ResponseActionType.Unspecified;
+            return;
+        }
+
+        if (!supported.Contains(_selectedAction))
+            _selectedAction = supported[0];
+    }
+
+    private async Task RefreshAsync()
+    {
+        _totalCount = await Db.ResponseCommands.LongCountAsync();
+        _succeededCount = await Db.ResponseCommands.CountAsync(c =>
+            c.Status == ResponseCommandStatus.Succeeded);
+        _inProgressCount = await Db.ResponseCommands.CountAsync(c =>
+            c.Status == ResponseCommandStatus.Pending || c.Status == ResponseCommandStatus.Sent);
+        _failedCount = await Db.ResponseCommands.CountAsync(c =>
+            c.Status == ResponseCommandStatus.Failed ||
+            c.Status == ResponseCommandStatus.Rejected ||
+            c.Status == ResponseCommandStatus.TimedOut);
+
+        _commands = await Db.ResponseCommands
+            .AsNoTracking()
+            .OrderByDescending(c => c.IssuedAt)
+            .Take(300)
+            .ToListAsync();
+
+        _actionUsage.Clear();
+        foreach (var group in _commands.GroupBy(c => c.Action))
+            _actionUsage[group.Key] = group.Count();
+
+        _loadedAt = DateTime.UtcNow;
+    }
+
+    private void Toggle(int id) => _expandedId = _expandedId == id ? null : id;
+
+    /// <summary>
+    /// Готовит полный текст сведений о команде реагирования.
+    ///
+    /// Команды и их результаты попадают в отчёт об инциденте, поэтому
+    /// отдаём и параметры, и результат, и служебные отметки времени.
+    /// </summary>
+    private static string BuildFullText(ResponseCommand command)
+    {
+        var sb = new System.Text.StringBuilder();
+
+        sb.AppendLine("КОМАНДА РЕАГИРОВАНИЯ");
+        sb.AppendLine(new string('=', 60));
+        sb.AppendLine($"Идентификатор   : {command.CommandUid}");
+        sb.AppendLine($"Узел            : {command.AgentName}");
+        sb.AppendLine($"Действие        : {Display.ActionLabel(command.Action)}");
+        sb.AppendLine($"Состояние       : {Display.CommandStatusLabel(command.Status)}");
+        sb.AppendLine($"Выдана          : {Display.FullTime(command.IssuedAt)}");
+
+        if (command.SentAt is { } sent)
+            sb.AppendLine($"Отправлена      : {Display.FullTime(sent)}");
+
+        if (command.CompletedAt is { } completed)
+            sb.AppendLine($"Завершена       : {Display.FullTime(completed)}");
+
+        if (command.ApprovedBy is { } approver)
+            sb.AppendLine($"Подтвердил      : {approver}");
+
+        sb.AppendLine();
+        sb.AppendLine("ПАРАМЕТРЫ");
+        sb.AppendLine(new string('-', 60));
+        sb.AppendLine(PrettyJson(command.ParametersJson));
+
+        sb.AppendLine();
+        sb.AppendLine("РЕЗУЛЬТАТ");
+        sb.AppendLine(new string('-', 60));
+        sb.AppendLine(string.IsNullOrEmpty(command.ResultMessage)
+            ? "Результат ещё не получен."
+            : command.ResultMessage);
+
+        if (!string.IsNullOrWhiteSpace(command.ResultDetailsJson) &&
+            command.ResultDetailsJson != "{}")
+        {
+            sb.AppendLine();
+            sb.AppendLine("ДОПОЛНИТЕЛЬНЫЕ СВЕДЕНИЯ");
+            sb.AppendLine(new string('-', 60));
+            sb.AppendLine(PrettyJson(command.ResultDetailsJson));
+        }
+
+        return sb.ToString();
+    }
+
+    /// <summary>Имя файла для выгрузки сведений о команде.</summary>
+    private static string FileNameFor(ResponseCommand command)
+    {
+        var stamp = command.IssuedAt.ToLocalTime().ToString("yyyyMMdd-HHmmss");
+        var uid = string.IsNullOrEmpty(command.CommandUid)
+            ? command.Id.ToString()
+            : command.CommandUid;
+        var safe = new string(uid.Where(char.IsLetterOrDigit).ToArray());
+        if (safe.Length > 32) safe = safe[..32];
+        return $"command-{stamp}-{safe}.txt";
+    }
+
+    private void ResetFilters()
+    {
+        _search = string.Empty;
+        _statusFilter = string.Empty;
+    }
+
+    private Task OnAgentChangedAsync()
+    {
+        SyncSelectedAction();
+        return Task.CompletedTask;
+    }
+
+    private async Task IssueAsync()
+    {
+        if (_selectedAgent is null) return;
+
+        _issuing = true;
+        _message = string.Empty;
+
+        try
+        {
+            var parameters = new Dictionary<string, string>();
+
+            if (Display.ActionNeedsIp(_selectedAction) && !string.IsNullOrWhiteSpace(_paramIp))
+                parameters["ip"] = _paramIp.Trim();
+
+            if (_selectedAction == ResponseActionType.BlockIp &&
+                int.TryParse(_paramDuration, out var duration) && duration > 0)
+            {
+                parameters["duration_secs"] = duration.ToString();
+            }
+
+            if (Display.ActionNeedsPid(_selectedAction) && !string.IsNullOrWhiteSpace(_paramPid))
+                parameters["pid"] = _paramPid.Trim();
+
+            if (Display.ActionNeedsUser(_selectedAction) && !string.IsNullOrWhiteSpace(_paramUser))
+                parameters["user"] = _paramUser.Trim();
+
+            if (Display.ActionNeedsPath(_selectedAction) && !string.IsNullOrWhiteSpace(_paramPath))
+                parameters["path"] = _paramPath.Trim();
+
+            if (!string.IsNullOrWhiteSpace(_reason))
+                parameters["reason"] = _reason.Trim();
+
+            var target = parameters.Count == 0
+                ? Display.ActionShortLabel(_selectedAction)
+                : $"{Display.ActionShortLabel(_selectedAction)}: {string.Join(", ", parameters.Select(p => $"{p.Key}={p.Value}"))}";
+
+            var result = await Dispatcher.IssueAsync(new ResponseRequest(
+                AgentDbId: _selectedAgent.Id,
+                Action: _selectedAction,
+                TargetSummary: target,
+                Parameters: parameters,
+                IssuedBy: "operator",
+                Automatic: false,
+                RequiresApproval: false));
+
+            _success = result.Dispatched;
+            _message = result.Message;
+
+            if (result.Dispatched)
+            {
+                _paramIp = _paramPid = _paramUser = _paramPath = _paramDuration = _reason = string.Empty;
+                await RefreshAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Ошибка выдачи команды реагирования");
+            _success = false;
+            _message = $"Не удалось выдать команду: {ex.Message}";
+        }
+        finally
+        {
+            _issuing = false;
+        }
+    }
+
+    private static string ResultNoticeClass(ResponseCommand command) => command.Status switch
+    {
+        ResponseCommandStatus.Succeeded => "notice-ok",
+        ResponseCommandStatus.Rejected or ResponseCommandStatus.Failed or
+        ResponseCommandStatus.TimedOut => "notice-danger",
+        _ => "notice-info"
+    };
+
+    private static string ResultIcon(ResponseCommand command) => command.Status switch
+    {
+        ResponseCommandStatus.Succeeded => "check-circle",
+        ResponseCommandStatus.Rejected => "ban",
+        ResponseCommandStatus.Failed => "x-circle",
+        ResponseCommandStatus.TimedOut => "clock",
+        _ => "info"
+    };
+
+    private static string PrettyJson(string json)
+    {
+        try
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(json);
+            return System.Text.Json.JsonSerializer.Serialize(
+                document,
+                new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+        }
+        catch
+        {
+            return json;
+        }
+    }
+}

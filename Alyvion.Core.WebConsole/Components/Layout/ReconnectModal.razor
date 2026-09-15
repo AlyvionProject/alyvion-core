@@ -1,4 +1,20 @@
-﻿<script type="module" src="@Assets["Components/Layout/ReconnectModal.razor.js"]"></script>
+@*
+    Окно переподключения к серверу.
+
+    Показывается, когда соединение с Core теряется: без него оператор видит
+    «замерший» интерфейс и не понимает, что происходит.
+
+    Компонент подключается в App.razor и ОБЯЗАТЕЛЕН к отрисовке: без него
+    Blazor показывает своё встроенное окно без оформления — белый
+    прямоугольник, на котором светло-серый текст тёмной темы почти
+    не читается.
+
+    Имена классов менять нельзя: они заданы Blazor
+    (components-reconnect-show и прочие) и используются его сценарием.
+    Оформление — в ReconnectModal.razor.css.
+*@
+
+<script type="module" src="@Assets["Components/Layout/ReconnectModal.razor.js"]"></script>
 
 <dialog id="components-reconnect-modal" data-nosnippet>
     <div class="components-reconnect-container">
@@ -6,26 +22,36 @@
             <div></div>
             <div></div>
         </div>
+
         <p class="components-reconnect-first-attempt-visible">
-            Rejoining the server...
+            Восстанавливаем соединение с Core…
         </p>
+
         <p class="components-reconnect-repeated-attempt-visible">
-            Rejoin failed... trying again in <span id="components-seconds-to-next-attempt"></span> seconds.
+            Соединение не восстановлено. Повтор через
+            <span id="components-seconds-to-next-attempt"></span> с.
         </p>
+
         <p class="components-reconnect-failed-visible">
-            Failed to rejoin.<br />Please retry or reload the page.
+            Не удалось восстановить соединение.<br />
+            Проверьте, запущен ли Core, и повторите попытку.
         </p>
+
         <button id="components-reconnect-button" class="components-reconnect-failed-visible">
-            Retry
+            Повторить
         </button>
+
         <p class="components-pause-visible">
-            The session has been paused by the server.
+            Сеанс приостановлен сервером.
         </p>
+
         <button id="components-resume-button" class="components-pause-visible">
-            Resume
+            Продолжить
         </button>
+
         <p class="components-resume-failed-visible">
-            Failed to resume the session.<br />Please reload the page.
+            Не удалось возобновить сеанс.<br />
+            Обновите страницу.
         </p>
     </div>
 </dialog>
