@@ -1,0 +1,109 @@
+@page "/agents"
+@using Alyvion.Core.Data
+@using Alyvion.Core.Data.Models
+@using Microsoft.EntityFrameworkCore
+@inject AlyvionDbContext Db
+@inject ILogger<Agents> Logger
+@implements IDisposable
+
+<PageTitle>Агенты — Alyvion</PageTitle>
+
+<h3>Агенты</h3>
+
+@if (_agents is null)
+{
+    <p><em>Загрузка...</em></p>
+}
+else if (_agents.Count == 0)
+{
+    <p><em>Пока ни одного агента не зарегистрировано. Запусти Rust-агент.</em></p>
+}
+else
+{
+    <p class="text-muted small">
+        Обновлено: @_lastUpdated.ToLocalTime().ToString("HH:mm:ss")
+        (обновляется каждые 3 секунды)
+    </p>
+
+    <table class="table table-striped">
+        <thead>
+            <tr>
+                <th>Agent ID</th>
+                <th>OS</th>
+                <th>Статус</th>
+                <th>Процессов</th>
+                <th>Последний раз на связи</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var agent in _agents)
+            {
+                <tr>
+                    <td>@agent.AgentId</td>
+                    <td>@agent.Os</td>
+                    <td>
+                        @if (IsOnline(agent.LastSeen))
+                        {
+                            <span class="badge bg-success">online</span>
+                        }
+                        else
+                        {
+                            <span class="badge bg-secondary">offline</span>
+                        }
+                    </td>
+                    <td>@agent.Processes.Count</td>
+                    <td>@agent.LastSeen.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")</td>
+                    <td><a href="/agents/@agent.Id">Подробнее</a></td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private List<Agent>? _agents;
+    private DateTime _lastUpdated = DateTime.UtcNow;
+    private Timer? _timer;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await RefreshAsync();
+
+        // тикаем каждые 3 секунды
+        _timer = new Timer(async _ =>
+        {
+            await InvokeAsync(async () =>
+            {
+                await RefreshAsync();
+                StateHasChanged();
+            });
+        }, null, TimeSpan.Zero, TimeSpan.FromSeconds(3));
+    }
+
+    private async Task RefreshAsync()
+    {
+        try
+        {
+            _agents = await Db.Agents
+                .Include(a => a.Processes)
+                .OrderByDescending(a => a.LastSeen)
+                .AsNoTracking()
+                .ToListAsync();
+            _lastUpdated = DateTime.UtcNow;
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Не удалось загрузить список агентов");
+            _agents ??= new();
+        }
+    }
+
+    private static bool IsOnline(DateTime lastSeen) =>
+        DateTime.UtcNow - lastSeen < TimeSpan.FromSeconds(30);
+
+    public void Dispose()
+    {
+        _timer?.Dispose();
+    }
+}

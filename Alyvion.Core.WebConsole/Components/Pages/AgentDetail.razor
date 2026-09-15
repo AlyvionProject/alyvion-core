@@ -1,0 +1,107 @@
+@page "/agents/{Id:int}"
+@using Alyvion.Core.Data
+@using Alyvion.Core.Data.Models
+@using Microsoft.EntityFrameworkCore
+@inject AlyvionDbContext Db
+@inject ILogger<AgentDetail> Logger
+
+<PageTitle>Агент @_agent?.AgentId — Alyvion</PageTitle>
+
+@if (_agent is null)
+{
+    <p><em>Загрузка...</em></p>
+}
+else
+{
+    <h3>Агент: @_agent.AgentId</h3>
+
+    <dl class="row">
+        <dt class="col-sm-3">OS</dt>
+        <dd class="col-sm-9">@_agent.Os</dd>
+
+        <dt class="col-sm-3">First seen</dt>
+        <dd class="col-sm-9">@_agent.FirstSeen.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")</dd>
+
+        <dt class="col-sm-3">Last seen</dt>
+        <dd class="col-sm-9">
+            @_agent.LastSeen.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss")
+            @if (IsOnline(_agent.LastSeen))
+            {
+                <span class="badge bg-success ms-2">online</span>
+            }
+            else
+            {
+                <span class="badge bg-secondary ms-2">offline</span>
+            }
+        </dd>
+
+        <dt class="col-sm-3">Процессов</dt>
+        <dd class="col-sm-9">@_agent.Processes.Count</dd>
+    </dl>
+
+    <h4>Процессы (топ по CPU)</h4>
+
+    <input class="form-control mb-2" placeholder="Фильтр по имени..."
+           @bind="_filter" @bind:event="oninput" />
+
+    <table class="table table-sm table-striped">
+        <thead>
+            <tr>
+                <th>PID</th>
+                <th>Имя</th>
+                <th>Путь</th>
+                <th class="text-end">CPU %</th>
+                <th class="text-end">Память, KB</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var p in Filtered())
+            {
+                <tr>
+                    <td>@p.Pid</td>
+                    <td>@p.Name</td>
+                    <td class="text-truncate" style="max-width: 400px;">@p.ExePath</td>
+                    <td class="text-end">@p.CpuUsage.ToString("F1")</td>
+                    <td class="text-end">@p.MemoryKb</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private Agent? _agent;
+    private string _filter = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _agent = await Db.Agents
+                .Include(a => a.Processes)
+                .AsNoTracking()
+                .FirstOrDefaultAsync(a => a.Id == Id);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Не удалось загрузить агента {Id}", Id);
+        }
+    }
+
+    private IEnumerable<ProcessRecord> Filtered()
+    {
+        if (_agent is null) return Enumerable.Empty<ProcessRecord>();
+        var q = _agent.Processes.AsEnumerable();
+        if (!string.IsNullOrWhiteSpace(_filter))
+        {
+            q = q.Where(p => p.Name.Contains(_filter, StringComparison.OrdinalIgnoreCase)
+                          || p.ExePath.Contains(_filter, StringComparison.OrdinalIgnoreCase));
+        }
+        return q.OrderByDescending(p => p.CpuUsage).Take(200);
+    }
+
+    private static bool IsOnline(DateTime lastSeen) =>
+        DateTime.UtcNow - lastSeen < TimeSpan.FromSeconds(30);
+}
