@@ -14,8 +14,19 @@
 Ожидаемый результат:
     команда доставлена, статус 'succeeded', в аудите две записи
     (выдача и завершение).
+
+ВНИМАНИЕ. Тест работает с ЖИВЫМ ядром и пишет в его базу. Чтобы не
+засорять рабочий стенд, запускайте его на отдельном экземпляре Core:
+
+    ALYVION_GRPC_PORT=5061 ALYVION_WEB_PORT=5060 \
+    ALYVION_DATA_DIR=/tmp/alv-check ALYVION_DB_BACKEND=sqlite \
+    .venv/bin/python scripts/test_response.py
+
+Тест удаляет только собственные записи (узел resp-test-node), но сам факт
+регистрации тестового узла в рабочей базе нежелателен.
 """
 
+import os
 import sys
 import threading
 import time
@@ -32,6 +43,30 @@ from alyvion.pb import alyvion_pb2 as pb           # noqa: E402
 from alyvion.pb import alyvion_pb2_grpc as pb_grpc  # noqa: E402
 
 AGENT_ID = "resp-test-node"
+
+# ============================================================================
+#  ВАЖНО: ЭТОТ ТЕСТ ПИШЕТ В РЕАЛЬНУЮ БАЗУ И ОБЩАЕТСЯ С ЖИВЫМ ЯДРОМ.
+#
+#  Он проверяет сквозной поток реагирования, поэтому поднимает настоящий
+#  канал к Core и отправляет форму в настоящую панель. Из этого следуют
+#  два правила, которые РАНЬШЕ НАРУШАЛИСЬ:
+#
+#  1. Адреса берутся из переменных окружения. Раньше порты 5050 и 5080
+#     были вписаны в код жёстко, поэтому тест всегда бил по рабочему стенду.
+#     Теперь можно направить его на отдельный экземпляр Core:
+#         ALYVION_GRPC_PORT=5061 ALYVION_WEB_PORT=5060 \
+#         ALYVION_DATA_DIR=/tmp/alv-check \
+#             .venv/bin/python scripts/test_response.py
+#
+#  2. Тест удаляет ТОЛЬКО СВОИ записи. Раньше здесь стояло
+#     `DELETE FROM audit_log` — то есть прогон теста стирал журнал аудита
+#     ЦЕЛИКОМ, включая историю реальных действий оператора. Это уже
+#     приводило к безвозвратной потере данных: журнал аудита — это
+#     доказательная запись, и удалять её тестом недопустимо.
+# ============================================================================
+
+GRPC_PORT = int(os.environ.get("ALYVION_GRPC_PORT", "5050"))
+WEB_PORT = int(os.environ.get("ALYVION_WEB_PORT", "5080"))
 
 results: dict = {}
 
@@ -57,7 +92,7 @@ def http_post_form(url: str, data: dict) -> tuple[int, str]:
 
 def run_agent() -> None:
     """Агент: регистрируется, ждёт команду, отвечает результатом."""
-    channel = grpc.insecure_channel("127.0.0.1:5050")
+    channel = grpc.insecure_channel(f"127.0.0.1:{GRPC_PORT}")
     stub = pb_grpc.AlyvionCoreStub(channel)
 
     outbox: list = []
@@ -108,10 +143,17 @@ def run_agent() -> None:
 def main() -> int:
     store.init_db()
 
-    # Убираем следы прошлых прогонов, чтобы результат был однозначным.
+    # Убираем следы ПРЕДЫДУЩИХ ПРОГОНОВ ЭТОГО ТЕСТА, и только их.
+    #
+    # Удаляется строго по идентификатору тестового узла. Журнал аудита
+    # целиком не очищается никогда: там лежат записи о реальных действиях
+    # оператора, и тест не вправе их трогать.
     con = store.connect()
     con.execute("DELETE FROM agents WHERE agent_id = ?", (AGENT_ID,))
-    con.execute("DELETE FROM audit_log")
+    con.execute("DELETE FROM response_commands WHERE agent_name = ?", (AGENT_ID,))
+    con.execute(
+        "DELETE FROM audit_log WHERE message LIKE ?", (f"%{AGENT_ID}%",)
+    )
     con.commit()
     con.close()
 
@@ -156,7 +198,7 @@ def main() -> int:
     # данных, поэтому HTTP-запрос попадает в тот же реестр.
     print("\n[2] выдача поддерживаемой команды ping_action через панель")
     status, body = http_post_form(
-        "http://127.0.0.1:5080/response/issue",
+        f"http://127.0.0.1:{WEB_PORT}/response/issue",
         {
             "agent_id": AGENT_ID,
             "action": "ping_action",

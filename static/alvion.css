@@ -1710,3 +1710,206 @@ tr.clickable:hover .text-faint {
     5%   { top: 32px; left: 32px; width: 0;    height: 0;    opacity: 1; }
     100% { top: 0;    left: 0;    width: 64px; height: 64px; opacity: 0; }
 }
+
+
+/* ==========================================================================
+   22. Панель подробностей события (выезжает справа)
+
+   Открывается поверх содержимого, когда оператор щёлкает по строке ленты
+   событий, и показывает всё, что известно о записи.
+
+   ПОЧЕМУ ПАНЕЛЬ, А НЕ РАСКРЫТИЕ СТРОКИ. Лента перерисовывается по таймеру
+   каждые 3 секунды. Раскрытая строка при каждой перерисовке закрывалась бы,
+   и оператор не успевал бы прочитать подробности. Панель живёт ВНЕ
+   обновляемого фрагмента, поэтому перерисовка ленты её не затрагивает.
+   ========================================================================== */
+
+/* Затемнение фона. Перехватывает щелчок: нажатие мимо панели закрывает её. */
+.drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1200;
+    background: rgba(4, 7, 12, 0.62);
+    backdrop-filter: blur(2px);
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity 0.18s ease, visibility 0.18s ease;
+}
+
+.drawer-backdrop.open {
+    opacity: 1;
+    visibility: visible;
+}
+
+/* Сама панель. Выезжает справа за счёт сдвига, а не изменения ширины:
+   так браузер выполняет только смещение, и анимация не дёргается. */
+.drawer {
+    position: fixed;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 1201;
+    width: min(560px, 100vw);
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-panel);
+    border-left: 1px solid var(--border-strong);
+    box-shadow: -18px 0 48px rgba(0, 0, 0, 0.55);
+    transform: translateX(100%);
+    visibility: hidden;
+    transition: transform 0.22s cubic-bezier(0.32, 0.72, 0, 1),
+                visibility 0.22s ease;
+}
+
+.drawer.open {
+    transform: translateX(0);
+    visibility: visible;
+}
+
+.drawer-header {
+    flex-shrink: 0;
+    display: flex;
+    align-items: flex-start;
+    gap: 0.75rem;
+    padding: 1rem 1.1rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-elevated);
+}
+
+.drawer-header-text {
+    flex: 1;
+    min-width: 0;
+}
+
+.drawer-eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.3rem;
+}
+
+.drawer-title {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text);
+}
+
+.drawer-close {
+    flex-shrink: 0;
+    font-size: 15px;
+    line-height: 1;
+}
+
+.drawer-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 1rem 1.1rem 2rem;
+}
+
+/* Сообщение события — главное, что видит оператор, поэтому вынесено
+   отдельным блоком, а не строкой в списке. */
+.drawer-message {
+    padding: 0.8rem 0.9rem;
+    margin-bottom: 1.1rem;
+    background: var(--bg-inset);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent);
+    border-radius: var(--radius-sm);
+    font-size: 13.5px;
+    line-height: 1.6;
+    color: var(--text);
+    word-break: break-word;
+}
+
+.drawer-section {
+    margin-bottom: 1.25rem;
+}
+
+.drawer-section-title {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+    margin-bottom: 0.6rem;
+    padding-bottom: 0.4rem;
+    border-bottom: 1px solid var(--border-subtle);
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+}
+
+/* Пояснение к разделу: почему значения показаны именно так. */
+.drawer-hint {
+    font-size: 10.5px;
+    font-weight: 500;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--text-faint);
+}
+
+/* Свёрнутый блок исходных полей: у события входа в систему их больше
+   тридцати, и развёрнутыми они занимают весь экран. */
+.drawer-details {
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--bg-inset);
+    overflow: hidden;
+}
+
+.drawer-details-summary {
+    padding: 0.6rem 0.8rem;
+    cursor: pointer;
+    font-size: 12.5px;
+    color: var(--text-secondary);
+    user-select: none;
+}
+
+.drawer-details-summary:hover {
+    color: var(--text);
+    background: var(--bg-hover);
+}
+
+.drawer-fields {
+    padding: 0.7rem 0.8rem;
+    margin: 0;
+    border-top: 1px solid var(--border);
+    max-height: 320px;
+    overflow-y: auto;
+}
+
+.drawer-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.drawer-note {
+    margin-top: 0.7rem;
+    font-size: 12px;
+    line-height: 1.55;
+    color: var(--text-muted);
+}
+
+/* Строка ленты, открывающая панель. Вид кликабельных строк наследуется,
+   но подсвечивается иначе: у тех переход на другую страницу, у этой —
+   открытие панели поверх текущей. */
+tr.row-openable {
+    cursor: pointer;
+}
+
+tr.row-openable:hover td {
+    background: var(--bg-hover);
+}
+
+/* Клавиатурный фокус: панель обязана открываться и без мыши. */
+tr.row-openable:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+}
+
+/* При открытой панели прокрутка страницы блокируется, чтобы не
+   прокручивалось содержимое за затемнением. */
+body.drawer-open {
+    overflow: hidden;
+}

@@ -81,4 +81,145 @@
         {% include "_events_table.html" %}
     </div>
 </section>
+
+{# ================= Панель подробностей события =================
+   Расположена ВНЕ блока #events-table, который перерисовывается каждые
+   3 секунды. Если бы панель была внутри, каждая перерисовка ленты
+   закрывала бы её, и оператор не успевал бы прочитать подробности. #}
+<div class="drawer-backdrop" id="event-drawer-backdrop"
+     onclick="closeEventDrawer()"></div>
+
+<aside class="drawer" id="event-drawer"
+       role="dialog" aria-modal="true" aria-label="Подробности события">
+    <div id="event-drawer-content">
+        <div class="drawer-body">
+            <div class="empty">
+                <span class="empty-text">Загрузка…</span>
+            </div>
+        </div>
+    </div>
+</aside>
+
+<script>
+    // ================= Панель подробностей события =================
+    //
+    // Почему на обычном JavaScript, а не на htmx-атрибутах: панель должна
+    // ОТКРЫВАТЬСЯ и ЗАКРЫВАТЬСЯ, то есть управлять классами. htmx умеет
+    // подставлять содержимое, но состояние «открыто/закрыто» всё равно
+    // пришлось бы держать в сценарии. Здесь и загрузка, и показ — в одном
+    // месте, поэтому поведение видно целиком.
+
+    const drawer = document.getElementById('event-drawer');
+    const backdrop = document.getElementById('event-drawer-backdrop');
+    const drawerContent = document.getElementById('event-drawer-content');
+
+    // Какое событие открыто сейчас. Нужно, чтобы не перезагружать панель,
+    // если оператор щёлкнул по той же строке повторно.
+    let currentEventId = null;
+
+    function openEventDrawer(eventId) {
+        if (currentEventId === eventId && drawer.classList.contains('open')) {
+            return;
+        }
+        currentEventId = eventId;
+
+        // Показываем панель сразу, не дожидаясь ответа сервера: иначе
+        // при медленном соединении щелчок выглядел бы как «ничего
+        // не произошло».
+        drawer.classList.add('open');
+        backdrop.classList.add('open');
+        document.body.classList.add('drawer-open');
+
+        const previous = drawerContent.innerHTML;
+        drawerContent.innerHTML =
+            '<div class="drawer-body"><div class="empty">' +
+            '<span class="empty-text">Загрузка…</span></div></div>';
+
+        // Адрес берётся из data-атрибута страницы, а не собирается здесь:
+        // так путь к фрагменту задан в одном месте.
+        fetch(`/partial/event/${eventId}`)
+            .then((response) => {
+                if (!response.ok) {
+                    throw new Error(`ответ ${response.status}`);
+                }
+                return response.text();
+            })
+            .then((html) => {
+                // Проверяем, что оператор не открыл уже другое событие:
+                // иначе ответ по старому запросу перезаписал бы новую панель.
+                if (currentEventId === eventId) {
+                    drawerContent.innerHTML = html;
+                }
+            })
+            .catch((error) => {
+                drawerContent.innerHTML =
+                    '<div class="drawer-body"><div class="empty">' +
+                    '<span class="empty-icon">◇</span>' +
+                    '<span class="empty-title">Не удалось загрузить подробности</span>' +
+                    '<span class="empty-text">' + error.message +
+                    '. Проверьте связь с ядром и обновите страницу.</span>' +
+                    '</div></div>';
+            });
+    }
+
+    function closeEventDrawer() {
+        drawer.classList.remove('open');
+        backdrop.classList.remove('open');
+        document.body.classList.remove('drawer-open');
+        currentEventId = null;
+
+        // Содержимое очищается после анимации: иначе при следующем
+        // открытии на долю секунды мелькали бы старые данные.
+        setTimeout(() => {
+            if (!drawer.classList.contains('open')) {
+                drawerContent.innerHTML =
+                    '<div class="drawer-body"><div class="empty">' +
+                    '<span class="empty-text">Загрузка…</span></div></div>';
+            }
+        }, 250);
+    }
+
+    // Escape закрывает панель — привычное поведение для выезжающих окон.
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && drawer.classList.contains('open')) {
+            closeEventDrawer();
+        }
+    });
+
+    // Копирование сведений о событии в буфер обмена: оператору нужно
+    // вставить их в отчёт или заявку.
+    function copyEventDetails(button) {
+        const parts = [];
+        document.querySelectorAll('#event-drawer .kv').forEach((list) => {
+            list.querySelectorAll('dt').forEach((dt, index) => {
+                const dd = list.querySelectorAll('dd')[index];
+                if (dd) {
+                    parts.push(`${dt.textContent.trim()}: ${dd.textContent.trim()}`);
+                }
+            });
+        });
+
+        const message = document.querySelector('#event-drawer .drawer-message');
+        const text = (message ? message.textContent.trim() + '\n\n' : '') +
+                     parts.join('\n');
+
+        navigator.clipboard.writeText(text).then(() => {
+            if (button) {
+                const original = button.textContent;
+                button.textContent = 'Скопировано';
+                button.disabled = true;
+                setTimeout(() => {
+                    button.textContent = original;
+                    button.disabled = false;
+                }, 1500);
+            }
+        }).catch(() => {
+            // Буфер обмена недоступен (например, страница открыта не по
+            // HTTPS). Молчание здесь было бы обманом: оператор считал бы,
+            // что данные скопированы.
+            alert('Не удалось скопировать: браузер запретил доступ '
+                  + 'к буферу обмена.');
+        });
+    }
+</script>
 {% endblock %}

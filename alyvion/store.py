@@ -1078,6 +1078,64 @@ def list_events(
         con.close()
 
 
+def get_event(event_id: int) -> dict | None:
+    """Одно событие по идентификатору — для панели подробностей.
+
+    Возвращается None, если события нет. Это не ошибка: между отрисовкой
+    ленты и щелчком по строке событие могло исчезнуть из базы (например,
+    при очистке старых записей). Панель обязана показать понятное
+    сообщение, а не сломаться.
+    """
+    con = connect()
+    try:
+        row = con.execute("SELECT * FROM events WHERE id = ?", (event_id,)).fetchone()
+        return dict(row) if row else None
+    finally:
+        con.close()
+
+
+def parse_raw_fields(value: str | None) -> dict[str, str]:
+    """Разбирает дополнительные поля события в упорядоченный словарь.
+
+    Поля приходят от агента как JSON. Их состав зависит от источника:
+    у события Windows это десятки подробностей (идентификатор записи,
+    тип входа, список привилегий), у события journald — свои.
+
+    Разбор намеренно мягкий. Если JSON повреждён или это вовсе не объект,
+    возвращается пустой словарь: подробности — дополнение к событию,
+    и их отсутствие не должно мешать оператору видеть главное.
+
+    Значения приводятся к строкам: в JSON встречаются числа и логические
+    значения, а показываются они всё равно как текст.
+    """
+    if not value:
+        return {}
+
+    try:
+        parsed = json.loads(value)
+    except (ValueError, TypeError):
+        return {}
+
+    if not isinstance(parsed, dict):
+        return {}
+
+    fields: dict[str, str] = {}
+    for key, item in parsed.items():
+        if item is None:
+            continue
+        if isinstance(item, bool):
+            # True/False читаются хуже, чем «да»/«нет».
+            fields[str(key)] = "да" if item else "нет"
+        elif isinstance(item, (dict, list)):
+            # Вложенное показываем как JSON: выдумывать формат не стоит,
+            # а терять данные нельзя.
+            fields[str(key)] = json.dumps(item, ensure_ascii=False)
+        else:
+            fields[str(key)] = str(item)
+
+    return fields
+
+
 def list_processes(agent_id: str, limit: int = 30) -> list[dict]:
     """Процессы узла: самые нагруженные сверху."""
     con = connect()

@@ -96,7 +96,8 @@
                         <label class="stat-label" for="agent_id">Узел</label>
                         <select class="select w-100" id="agent_id" name="agent_id" required>
                             {% for a in agents %}
-                                <option value="{{ a.agent_id }}">
+                                <option value="{{ a.agent_id }}"
+                                        {% if preset_agent == a.agent_id %}selected{% endif %}>
                                     {{ a.hostname or a.agent_id }}
                                     ({{ a.status }})
                                 </option>
@@ -113,7 +114,10 @@
                            проходило ни одно действие. #}
                         <select class="select w-100" id="action" name="action" required>
                             {% for name, label in actions %}
-                                <option value="{{ name }}">{{ label }}</option>
+                                <option value="{{ name }}"
+                                        {% if preset_action == name %}selected{% endif %}>
+                                    {{ label }}
+                                </option>
                             {% endfor %}
                         </select>
                     </div>
@@ -127,6 +131,7 @@
                     <div class="mb-2">
                         <label class="stat-label" for="param_ip">IP-адрес</label>
                         <input class="input w-100" type="text" id="param_ip" name="param_ip"
+                               value="{{ preset_ip }}"
                                placeholder="для block_ip и unblock_ip, например 203.0.113.45">
                     </div>
 
@@ -145,6 +150,7 @@
                     <div class="mb-3">
                         <label class="stat-label" for="param_user">Пользователь</label>
                         <input class="input w-100" type="text" id="param_user" name="param_user"
+                               value="{{ preset_user }}"
                                placeholder="для disable_user и enable_user, например deploy">
                     </div>
 

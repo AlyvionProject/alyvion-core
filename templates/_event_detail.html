@@ -1,0 +1,235 @@
+{#
+    Панель подробностей события.
+
+    Открывается справа поверх содержимого, когда оператор щёлкает по строке
+    ленты. Показывает ВСЁ, что известно о событии: нормализованные поля,
+    расшифрованные значения источника и исходные данные агента.
+
+    ПОЧЕМУ ОТДЕЛЬНЫЙ МАРШРУТ, А НЕ РАСКРЫТИЕ СТРОКИ. Лента событий
+    перерисовывается по таймеру каждые 3 секунды. Если бы подробности
+    жили внутри таблицы, каждая перерисовка закрывала бы раскрытую строку —
+    оператор не успевал бы прочитать данные. Панель вынесена за пределы
+    обновляемого фрагмента, поэтому перерисовка ленты её не затрагивает.
+
+    ПОЧЕМУ ЗНАЧЕНИЯ РАСШИФРОВЫВАЮТСЯ ЗДЕСЬ. Агент присылает поля как есть:
+    LogonType = 3, а не «вход по сети». Расшифровка — задача панели, а не
+    агента: так в базе хранятся исходные данные, а толкование можно
+    улучшать, не пересобирая агентов на узлах.
+#}
+{% if event %}
+
+{# Заголовок панели: серьёзность, источник и кнопка закрытия. #}
+<div class="drawer-header">
+    <div class="drawer-header-text">
+        <div class="drawer-eyebrow">
+            <span class="badge {{ badge_class(event.severity) }}">{{ event.severity }}</span>
+            <span class="text-muted text-sm">{{ event.source }}</span>
+        </div>
+        <div class="drawer-title">Событие №{{ event.id }}</div>
+    </div>
+    <button class="btn btn-ghost btn-icon drawer-close" type="button"
+            onclick="closeEventDrawer()" title="Закрыть (Esc)">✕</button>
+</div>
+
+<div class="drawer-body">
+
+    {# ================= Сообщение ================= #}
+    <div class="drawer-message">{{ event.message }}</div>
+
+    {# ================= Основные сведения ================= #}
+    <div class="drawer-section">
+        <div class="drawer-section-title">Основные сведения</div>
+        <dl class="kv kv-tight">
+            <dt>Время события</dt>
+            <dd class="cell-mono">{{ event.timestamp }}</dd>
+
+            <dt>Получено ядром</dt>
+            <dd class="cell-mono text-muted">{{ event.received_at }}</dd>
+
+            <dt>Узел</dt>
+            <dd>
+                {% if event.agent_name %}
+                    <a href="/agents/{{ event.agent_name }}">{{ event.agent_name }}</a>
+                {% else %}
+                    <span class="text-muted">не указан</span>
+                {% endif %}
+            </dd>
+
+            <dt>Источник</dt>
+            <dd>{{ event.source }}</dd>
+
+            <dt>Категория</dt>
+            <dd>{{ event.category or '—' }}</dd>
+
+            <dt>Действие</dt>
+            <dd class="cell-mono">{{ event.action or '—' }}</dd>
+
+            <dt>Результат</dt>
+            <dd>
+                {# Исход события: успех, отказ или неизвестно. Показывается
+                   словами, потому что 'unknown' в интерфейсе читался бы
+                   как техническая ошибка, а это всего лишь отсутствие
+                   сведений в источнике. #}
+                {% if event.outcome == 'success' %}
+                    <span class="badge badge-online">успешно</span>
+                {% elif event.outcome == 'failure' %}
+                    <span class="badge badge-critical">отказ</span>
+                {% else %}
+                    <span class="badge badge-info">не указан</span>
+                {% endif %}
+            </dd>
+        </dl>
+    </div>
+
+    {# ================= Участники ================= #}
+    {% if event.username or event.source_ip or event.dest_ip
+          or event.process_name or event.pid %}
+    <div class="drawer-section">
+        <div class="drawer-section-title">Участники</div>
+        <dl class="kv kv-tight">
+            {% if event.username %}
+                <dt>Учётная запись</dt>
+                <dd>{{ event.username }}</dd>
+            {% endif %}
+
+            {% if event.source_ip %}
+                <dt>Адрес источника</dt>
+                <dd class="cell-mono">{{ event.source_ip }}</dd>
+            {% endif %}
+
+            {% if event.dest_ip %}
+                <dt>Адрес назначения</dt>
+                <dd class="cell-mono">{{ event.dest_ip }}</dd>
+            {% endif %}
+
+            {% if event.pid %}
+                <dt>Идентификатор процесса</dt>
+                <dd class="cell-mono">{{ event.pid }}</dd>
+            {% endif %}
+
+            {% if event.process_name %}
+                <dt>Процесс</dt>
+                <dd class="cell-mono">{{ event.process_name }}</dd>
+            {% endif %}
+        </dl>
+    </div>
+    {% endif %}
+
+    {# ================= Понятные значения источника ================= #}
+    {% if decoded %}
+    <div class="drawer-section">
+        <div class="drawer-section-title">
+            Расшифровка источника
+            <span class="drawer-hint" title="Значения, которые источник передаёт кодами">
+                коды преобразованы в текст
+            </span>
+        </div>
+        <dl class="kv kv-tight">
+            {% for key, value in decoded %}
+                <dt>{{ key }}</dt>
+                <dd{% if value.is_code %} class="cell-mono"{% endif %}>{{ value.text }}</dd>
+            {% endfor %}
+        </dl>
+    </div>
+    {% endif %}
+
+    {# ================= Исходные поля агента ================= #}
+    {% if fields %}
+    <div class="drawer-section">
+        <div class="drawer-section-title">
+            Исходные данные
+            <span class="drawer-hint">{{ fields | length }} пол.</span>
+        </div>
+
+        {# Сворачиваемый блок: у события входа в систему полей больше
+           тридцати, и развёрнутыми они занимают весь экран, мешая
+           смотреть остальное. #}
+        <details class="drawer-details">
+            <summary class="drawer-details-summary">
+                Показать поля, полученные от агента
+            </summary>
+            <dl class="kv kv-tight drawer-fields">
+                {% for key, value in fields %}
+                    <dt class="cell-mono">{{ key }}</dt>
+                    <dd>{{ value }}</dd>
+                {% endfor %}
+            </dl>
+        </details>
+    </div>
+    {% endif %}
+
+    {# ================= Технические идентификаторы ================= #}
+    <div class="drawer-section">
+        <div class="drawer-section-title">Идентификаторы</div>
+        <dl class="kv kv-tight">
+            <dt>Идентификатор события</dt>
+            <dd class="cell-mono text-xs">{{ event.event_uid }}</dd>
+
+            <dt>Номер в базе</dt>
+            <dd class="cell-mono">{{ event.id }}</dd>
+        </dl>
+    </div>
+
+    {# ================= Действия оператора ================= #}
+    <div class="drawer-section">
+        <div class="drawer-section-title">Действия</div>
+        <div class="drawer-actions">
+            {# Значения переносятся на страницу реагирования: оператору
+               не нужно вручную копировать адрес или имя учётной записи. #}
+            {% if event.source_ip %}
+                <a class="btn btn-sm"
+                   href="/response?agent={{ event.agent_name | urlencode }}&ip={{ event.source_ip | urlencode }}">
+                    Блокировать адрес
+                </a>
+            {% endif %}
+
+            {% if event.username %}
+                <a class="btn btn-sm"
+                   href="/response?agent={{ event.agent_name | urlencode }}&user={{ event.username | urlencode }}">
+                    Заблокировать учётную запись
+                </a>
+            {% endif %}
+
+            {% if event.agent_name %}
+                <a class="btn btn-sm"
+                   href="/response?agent={{ event.agent_name | urlencode }}">
+                    Действия с узлом
+                </a>
+            {% endif %}
+
+            <button class="btn btn-sm btn-ghost" type="button"
+                    onclick="copyEventDetails(this)">
+                Скопировать сведения
+            </button>
+        </div>
+        <p class="drawer-note">
+            Кнопки лишь открывают страницу реагирования с заполненными
+            полями. Команда узлу не отправляется, пока оператор не
+            подтвердит её на той странице.
+        </p>
+    </div>
+</div>
+
+{% else %}
+
+{# Событие не найдено. Это не ошибка: между отрисовкой ленты и щелчком
+   по строке событие могло исчезнуть из базы. #}
+<div class="drawer-header">
+    <div class="drawer-header-text">
+        <div class="drawer-title">Событие не найдено</div>
+    </div>
+    <button class="btn btn-ghost btn-icon drawer-close" type="button"
+            onclick="closeEventDrawer()" title="Закрыть (Esc)">✕</button>
+</div>
+<div class="drawer-body">
+    <div class="empty">
+        <span class="empty-icon">◇</span>
+        <span class="empty-title">Запись отсутствует</span>
+        <span class="empty-text">
+            Событие было удалено из базы, пока лента отображалась.
+            Список обновится автоматически.
+        </span>
+    </div>
+</div>
+
+{% endif %}

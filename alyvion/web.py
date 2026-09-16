@@ -283,13 +283,26 @@ def page_events(
 # ===========================================================================
 
 @app.get("/response", response_class=HTMLResponse)
-def page_response(request: Request, error: str = "", ok: str = ""):
+def page_response(
+    request: Request,
+    error: str = "",
+    ok: str = "",
+    agent: str = "",
+    ip: str = "",
+    user: str = "",
+):
     """Реагирование: список команд и форма выдачи новой.
 
     Параметры error/ok приходят в адресе после перенаправления. Так
     результат выдачи команды виден оператору: раньше отказ уходил только
     в журнал, а страница открывалась заново как ни в чём не бывало —
     со стороны выглядело, будто кнопка не работает.
+
+    Параметры agent/ip/user приходят из панели подробностей события:
+    оператор нажал «Блокировать адрес» рядом с событием, и форма должна
+    открыться с уже подставленными значениями. Без этого кнопка вела бы
+    на пустую форму, и адрес пришлось бы копировать вручную — то есть
+    кнопка не делала бы ничего полезного.
     """
     return _render(
         request,
@@ -305,6 +318,12 @@ def page_response(request: Request, error: str = "", ok: str = ""):
         ),
         error=error,
         ok=ok,
+        preset_agent=agent,
+        preset_ip=ip,
+        preset_user=user,
+        # Какое действие выбрано заранее. Если оператор пришёл из события
+        # с адресом — это блокировка, если с учётной записью — отключение.
+        preset_action="block_ip" if ip else ("disable_user" if user else ""),
     )
 
 
@@ -564,6 +583,216 @@ def partial_events(request: Request):
         request=request,
         name="_events_table.html",
         context={"events": store.list_events(limit=200)},
+    )
+
+
+# ===========================================================================
+#  Подробности события
+# ===========================================================================
+
+# КАКИЕ ЗНАЧЕНИЯ ИСТОЧНИКА РАСШИФРОВЫВАЮТСЯ.
+#
+# Агент передаёт данные как есть, кодами: LogonType = 3, а не «вход по сети».
+# Так и должно быть: в базе хранятся исходные сведения, а толкование —
+# задача панели. Благодаря этому расшифровку можно улучшать, не пересобирая
+# агентов на узлах.
+#
+# ВСЕ ЗНАЧЕНИЯ ВЗЯТЫ ИЗ ДОКУМЕНТАЦИИ MICROSOFT, а не додуманы:
+#   * LogonType — таблица со страницы события 4624/4634;
+#   * TokenElevationType — описания %%1936/%%1937/%%1938 со страницы 4688;
+#   * MandatoryLabel — таблица уровней целостности S-1-16-* со страницы 4688;
+#   * ElevatedToken — «Yes/No flag», %%1842 = да;
+#   * VirtualAccount — «Yes/No flag», %%1843 = да.
+#
+# Значение, которого нет в таблице, показывается КАК ЕСТЬ. Это осознанно:
+# неверная расшифровка опаснее её отсутствия — оператор принял бы решение
+# по выдуманным данным. Например, значение 6 для LogonType в документации
+# отсутствует, и трактовать его нельзя.
+
+LOGON_TYPES: dict[str, str] = {
+    "0": "Система (учётная запись SYSTEM)",
+    "2": "Локальный вход за компьютером",
+    "3": "Вход по сети",
+    "4": "Пакетный вход",
+    "5": "Служба",
+    "7": "Разблокировка рабочей станции",
+    "8": "Сетевой вход с открытым паролем",
+    "9": "Новые учётные данные (runas /netonly)",
+    "10": "Удалённый вход (RDP)",
+    "11": "Вход по кэшированным данным",
+    "12": "Удалённый вход по кэшированным данным",
+    "13": "Разблокировка по кэшированным данным",
+}
+
+TOKEN_ELEVATION_TYPES: dict[str, str] = {
+    "%%1936": "Полный токен (UAC отключён либо встроенный администратор)",
+    "%%1937": "Повышенный токен (запуск от имени администратора)",
+    "%%1938": "Ограниченный токен (обычный запуск при включённом UAC)",
+}
+
+# Уровни целостности процесса. RID — последняя часть SID вида S-1-16-8192.
+INTEGRITY_LEVELS: dict[str, str] = {
+    "0": "Не вызывает доверия",
+    "4096": "Низкий",
+    "8192": "Средний",
+    "8448": "Средний повышенный",
+    "12288": "Высокий",
+    "16384": "Системный",
+    "20480": "Защищённый процесс",
+}
+
+# Поля-флаги: «да»/«нет». Ключ — имя поля, значение — что означает «да».
+FLAG_FIELDS: dict[str, str] = {
+    "ElevatedToken": "Сессия повышена",
+    "VirtualAccount": "Виртуальная учётная запись службы",
+    "RestrictedAdminMode": "Ограниченный административный режим",
+}
+
+# Поля, в которых значение — SID целостности.
+INTEGRITY_FIELDS = ("MandatoryLabel",)
+
+# Подписи полей источника. Панель показывает не «LogonType», а «Тип входа»:
+# оператору нужен смысл, а не имя переменной из XML. Поля, которых нет
+# в словаре, показываются под своим именем — их состав зависит от источника.
+FIELD_LABELS: dict[str, str] = {
+    "LogonType": "Тип входа",
+    "TokenElevationType": "Тип токена",
+    "MandatoryLabel": "Уровень целостности",
+    "windows_event_id": "Код события Windows",
+    "windows_channel": "Канал журнала",
+    "windows_provider": "Поставщик события",
+    "RecordID": "Номер записи в журнале",
+    "SubjectUserName": "Учётная запись инициатора",
+    "SubjectDomainName": "Домен инициатора",
+    "SubjectLogonId": "Идентификатор входа инициатора",
+    "TargetUserName": "Учётная запись",
+    "TargetDomainName": "Домен учётной записи",
+    "TargetUserSid": "Идентификатор безопасности",
+    "TargetLogonId": "Идентификатор сеанса",
+    "IpAddress": "Адрес источника",
+    "IpPort": "Порт источника",
+    "WorkstationName": "Имя рабочей станции",
+    "LogonProcessName": "Процесс проверки подлинности",
+    "AuthenticationPackageName": "Пакет проверки подлинности",
+    "ImpersonationLevel": "Уровень олицетворения",
+    "PrivilegeList": "Список привилегий",
+    "NewProcessId": "Идентификатор нового процесса",
+    "NewProcessName": "Новый процесс",
+    "ProcessName": "Процесс",
+    "ParentProcessName": "Родительский процесс",
+    "CommandLine": "Командная строка",
+    "command_line": "Командная строка",
+    "command": "Команда",
+    "ScriptBlockText": "Текст сценария PowerShell",
+    "ScriptBlockId": "Идентификатор блока сценария",
+    "Status": "Код состояния",
+    "SubStatus": "Дополнительный код состояния",
+    "FailureReason": "Причина отказа",
+    "ServiceName": "Имя службы",
+    "ImagePath": "Путь к образу",
+    "TaskName": "Имя задачи",
+    "TargetInfo": "Цель",
+    "TargetServerName": "Сервер",
+}
+
+
+def decode_logon_type(value: str) -> str:
+    """Тип входа: код источника превращает в понятный текст."""
+    return LOGON_TYPES.get(value.strip(), value)
+
+
+def decode_integrity(sid: str) -> str:
+    """Уровень целостности: из SID берётся последняя часть.
+
+    Значение приходит как `S-1-16-16384`. Читается последнее число после
+    дефиса — оно и есть уровень. Неизвестный код возвращается как есть.
+    """
+    text = sid.strip()
+    rid = text.rsplit("-", 1)[-1] if text.upper().startswith("S-1-16-") else text
+    return INTEGRITY_LEVELS.get(rid, text)
+
+
+def decode_flag(value: str) -> str:
+    """Флаг источника: `%%1842` — это «да», всё остальное — «нет».
+
+    В событиях Windows флаги приходят либо как `%%1842`/`%%1843` («да»),
+    либо как строка `-` («нет»). Подтверждено документацией: `ElevatedToken`
+    и `VirtualAccount` описаны как «Yes or No flag».
+    """
+    return "да" if value.strip() in ("%%1842", "%%1843", "Yes", "Да") else "нет"
+
+
+def decode_fields(raw: dict[str, str]) -> list[tuple[str, dict[str, str]]]:
+    """Разбирает поля источника на понятные человеку пары.
+
+    Возвращает список пар «подпись — значение». Каждое значение — словарь
+    с ключами `text` (что показывать) и `is_code` (оформлять ли как код:
+    идентификаторы, пути и коды читаются моноширинно).
+
+    Поля, которые не удалось истолковать, сюда НЕ попадают: они остаются
+    в разделе «Исходные данные» в неизменном виде. Так оператор всегда
+    может увидеть первоисточник, но не получает выдуманных трактовок.
+    """
+    decoded: list[tuple[str, dict[str, str]]] = []
+
+    for key, value in raw.items():
+        label = FIELD_LABELS.get(key, key)
+        item: dict[str, str] | None = None
+
+        if key == "LogonType":
+            item = {"text": decode_logon_type(value), "is_code": False}
+        elif key == "TokenElevationType":
+            item = {
+                "text": TOKEN_ELEVATION_TYPES.get(value.strip(), value),
+                "is_code": False,
+            }
+        elif key in INTEGRITY_FIELDS:
+            item = {"text": decode_integrity(value), "is_code": False}
+        elif key in FLAG_FIELDS:
+            answer = decode_flag(value)
+            item = {
+                "text": f"{FLAG_FIELDS[key]}: {answer}",
+                "is_code": False,
+            }
+        elif key == "PrivilegeList":
+            # Список привилегий приходит с переводами строк и отступами
+            # из XML. Схлопываем их в одну строку через запятую, иначе
+            # в панели остаётся рваный столбец.
+            names = [p.strip() for p in value.replace("\r", "").split("\n") if p.strip()]
+            if names:
+                item = {"text": ", ".join(names), "is_code": False}
+
+        if item and item["text"]:
+            decoded.append((label, item))
+
+    return decoded
+
+
+@app.get("/partial/event/{event_id}", response_class=HTMLResponse)
+def partial_event_detail(request: Request, event_id: int):
+    """Панель подробностей одного события.
+
+    Отдаётся фрагментом, а не страницей: панель открывается поверх текущей
+    страницы, и переход по адресу сбросил бы фильтры ленты.
+
+    Если события нет, ответ всё равно 200 — панель покажет понятное
+    сообщение. Ошибка 404 здесь была бы неверна: для htmx это сбой
+    подстановки, и он оставил бы панель пустой без объяснения.
+    """
+    event = store.get_event(event_id)
+
+    return templates.TemplateResponse(
+        request=request,
+        name="_event_detail.html",
+        context={
+            "event": event,
+            "fields": list(store.parse_raw_fields(event["raw_fields"]).items())
+            if event
+            else [],
+            "decoded": decode_fields(store.parse_raw_fields(event["raw_fields"]))
+            if event
+            else [],
+        },
     )
 
 
