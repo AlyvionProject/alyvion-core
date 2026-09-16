@@ -147,11 +147,31 @@
                         </span>
                     </div>
 
-                    <div class="mb-3">
+                    <div class="mb-2">
                         <label class="stat-label" for="param_user">Пользователь</label>
                         <input class="input w-100" type="text" id="param_user" name="param_user"
                                value="{{ preset_user }}"
                                placeholder="для disable_user и enable_user, например deploy">
+                    </div>
+
+                    {# Путь к файлу для карантина. Работает на обеих платформах:
+                       на Windows файл уходит в C:\ProgramData\Alyvion\quarantine,
+                       на Linux — в /var/lib/alyvion/quarantine. Файл
+                       перемещается, а не удаляется: его нужно исследовать. #}
+                    <div class="mb-2">
+                        <label class="stat-label" for="param_path">
+                            Путь к файлу
+                            <span class="text-muted">(абсолютный)</span>
+                        </label>
+                        <input class="input w-100" type="text" id="param_path" name="param_path"
+                               value="{{ preset_path }}"
+                               placeholder="для quarantine_file: C:\Users\admin\Downloads\bad.exe">
+                        <span class="text-muted text-xs">
+                            Для Windows — вида <code>C:\Users\admin\bad.exe</code>,
+                            для Linux — вида <code>/tmp/bad.bin</code>.
+                            Файл перемещается в карантинный каталог, а не удаляется.
+                            Карантин системных каталогов узел отклонит.
+                        </span>
                     </div>
 
                     <button class="btn btn-primary w-100" type="submit">

@@ -89,6 +89,7 @@ ACTION_PARAMS: dict[str, str] = {
     "kill_process": "pid",
     "disable_user": "user",
     "enable_user": "user",
+    "quarantine_file": "path",
 }
 
 # Возможности реагирования приходят в AgentHello как repeated enum, то есть

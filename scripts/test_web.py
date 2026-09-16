@@ -17,6 +17,8 @@ from __future__ import annotations
 import os
 import sys
 import tempfile
+import urllib.parse
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 CORE_DIR = Path(__file__).resolve().parent.parent
@@ -237,6 +239,88 @@ def check_event_drawer(client, bad: int) -> int:
     return bad
 
 
+def check_response_form(client, bad: int) -> int:
+    """Проверяет форму реагирования: поля параметров и проверку пути."""
+    print("\nФорма реагирования")
+
+    page = client.get("/response").text
+
+    # Форма скрыта, пока нет ни одного узла: выдавать команду некому.
+    # Это не ошибка, а осмысленное состояние, поэтому проверяем отдельно.
+    if "Ни один узел не зарегистрирован" in page:
+        print("  [OK]   без узлов форма скрыта и объяснено почему")
+        return bad
+
+    for needle, title in (
+        ('name="param_path"', "поле пути к файлу для карантина"),
+        ("карантинный каталог", "пояснение, что файл не удаляется"),
+    ):
+        if needle in page:
+            print(f"  [OK]   {title}")
+        else:
+            bad += 1
+            print(f"  [ОШИБКА] {title}: не найдено {needle!r}")
+
+    # Путь, подставленный из панели события, должен попасть в поле.
+    prefilled = client.get(
+        "/response?agent=x&path=C:\\Users\\admin\\bad.exe"
+    ).text
+    if 'value="C:\\Users\\admin\\bad.exe"' in prefilled:
+        print("  [OK]   путь подставлен в форму из панели события")
+    else:
+        bad += 1
+        print("  [ОШИБКА] путь не подставлен в форму")
+
+    # Относительный путь отклоняется с подсказкой, а не уходит агенту.
+    response = client.post(
+        "/response/issue",
+        data={"agent_id": "x", "action": "quarantine_file",
+              "param_path": "bad.exe"},
+        follow_redirects=False,
+    )
+    location = response.headers.get("location", "")
+    reason = urllib.parse.unquote(location)
+    if "error=" in location and "абсолютным" in reason and "bad.exe" in reason:
+        print("  [OK]   относительный путь отклонён с объяснением")
+    else:
+        bad += 1
+        print(f"  [ОШИБКА] относительный путь не отклонён: {reason[:100]}")
+
+    return bad
+
+
+def check_favicon(client, bad: int) -> int:
+    """Проверяет значок сайта.
+
+    Отдельная проверка нужна потому, что обе поломки значка НЕ видны
+    по коду ответа: сервер отдавал файлы с кодом 200 и в обоих случаях
+    браузер иконку не показывал.
+
+        1) favicon.svg не разбирался как XML (двойной дефис в комментарии),
+           поэтому браузер отбрасывал его целиком;
+        2) /favicon.ico отвечал 404, хотя браузеры запрашивают его сами.
+    """
+    print("\nЗначок сайта")
+
+    svg_path = Path(__file__).resolve().parent.parent / "static" / "favicon.svg"
+    try:
+        ET.parse(svg_path)
+        print("  [OK]   favicon.svg — корректный XML")
+    except ET.ParseError as exc:
+        bad += 1
+        print(f"  [ОШИБКА] favicon.svg не разбирается как XML: {exc}")
+
+    for path in ("/static/favicon.svg", "/favicon.ico"):
+        response = client.get(path)
+        if response.status_code == 200:
+            print(f"  [OK]   {path} отдаётся ({len(response.content)} байт)")
+        else:
+            bad += 1
+            print(f"  [ОШИБКА] {path}: получен {response.status_code}")
+
+    return bad
+
+
 def main() -> int:
     store.init_db()
     client = TestClient(web.app)
@@ -272,6 +356,8 @@ def main() -> int:
             print(f"  [OK]   {title} ({size} байт)")
 
     bad = check_event_drawer(client, bad)
+    bad = check_response_form(client, bad)
+    bad = check_favicon(client, bad)
 
     # Проверяем, что базовый каркас действительно подставился: без этого
     # страница отдавала бы 200, но была бы пустой оболочкой.

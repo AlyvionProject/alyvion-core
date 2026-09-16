@@ -27,7 +27,7 @@ from typing import Any
 from urllib.parse import quote
 
 from fastapi import FastAPI, Form, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -40,6 +40,22 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 app = FastAPI(title="Alyvion Core — консоль оператора")
 
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon() -> FileResponse:
+    """Отдаёт значок по адресу, который браузер запрашивает сам.
+
+    ЗАЧЕМ ОТДЕЛЬНЫЙ МАРШРУТ. В разметке объявлен только /static/favicon.svg.
+    Но браузеры независимо от разметки запрашивают /favicon.ico из корня —
+    это унаследованное поведение, и заодно так поступают вкладки, закладки
+    и ярлыки на рабочем столе. Без этого маршрута в журнале сервера
+    постоянно висела ошибка 404, а значок в закладках не появлялся.
+
+    Отдаётся .ico, а не .svg: этот адрес запрашивают в том числе старые
+    оболочки Windows, которые SVG не понимают.
+    """
+    return FileResponse(BASE_DIR / "static" / "favicon.ico")
 
 templates = Jinja2Templates(directory=BASE_DIR / "templates")
 
@@ -290,6 +306,7 @@ def page_response(
     agent: str = "",
     ip: str = "",
     user: str = "",
+    path: str = "",
 ):
     """Реагирование: список команд и форма выдачи новой.
 
@@ -298,7 +315,7 @@ def page_response(
     в журнал, а страница открывалась заново как ни в чём не бывало —
     со стороны выглядело, будто кнопка не работает.
 
-    Параметры agent/ip/user приходят из панели подробностей события:
+    Параметры agent/ip/user/path приходят из панели подробностей события:
     оператор нажал «Блокировать адрес» рядом с событием, и форма должна
     открыться с уже подставленными значениями. Без этого кнопка вела бы
     на пустую форму, и адрес пришлось бы копировать вручную — то есть
@@ -321,6 +338,7 @@ def page_response(
         preset_agent=agent,
         preset_ip=ip,
         preset_user=user,
+        preset_path=path,
         # Какое действие выбрано заранее. Если оператор пришёл из события
         # с адресом — это блокировка, если с учётной записью — отключение.
         preset_action="block_ip" if ip else ("disable_user" if user else ""),
@@ -808,6 +826,7 @@ def issue_command(
     param_ip: str = Form(""),
     param_pid: str = Form(""),
     param_user: str = Form(""),
+    param_path: str = Form(""),
 ):
     """Выдаёт команду реагирования выбранному узлу.
 
@@ -841,6 +860,30 @@ def issue_command(
         parameters["ip"] = param_ip.strip()
     if param_user:
         parameters["user"] = param_user.strip()
+
+    # Путь к файлу для карантина. Проверяем здесь, что он абсолютный:
+    # агент отклонит относительный путь, но отказ придёт уже после записи
+    # команды в базу, и оператор увидит невнятную ошибку вместо подсказки.
+    #
+    # Разбор пути на стороне Core намеренно поверхностный: правил два —
+    # путь Windows (C:\...) либо путь Linux (/...). Полноценная проверка
+    # всё равно возможна только на самом узле, потому что там известны
+    # и платформа, и состояние файловой системы.
+    if param_path:
+        path_text = param_path.strip()
+        looks_windows = len(path_text) > 2 and path_text[1] == ":" and path_text[2] in "\\/"
+        looks_unix = path_text.startswith("/")
+        if not (looks_windows or looks_unix):
+            message = (
+                f"Путь к файлу должен быть абсолютным, а получено «{param_path}». "
+                "Пример для Windows: C:\\Users\\admin\\Downloads\\bad.exe. "
+                "Пример для Linux: /tmp/bad.bin."
+            )
+            log.warning("команда не выдана: %s", message)
+            return RedirectResponse(
+                url=f"/response?error={quote(message)}", status_code=303
+            )
+        parameters["path"] = path_text
 
     command, error = store.issue_command(
         agent_id=agent_id,
