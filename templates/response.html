@@ -14,6 +14,23 @@
     </div>
 </div>
 
+{# Результат выдачи команды. Без этого отказ было видно только в журнале,
+   и оператор считал, что кнопка не работает. #}
+{% if error %}
+<div class="notice notice-danger mb-3">
+    <span class="notice-icon">!</span>
+    <div>
+        <strong>Команда не выдана.</strong> {{ error }}
+    </div>
+</div>
+{% endif %}
+{% if ok %}
+<div class="notice notice-ok mb-3">
+    <span class="notice-icon">✓</span>
+    <div>{{ ok }}</div>
+</div>
+{% endif %}
+
 <div class="stat-grid">
     <div class="stat" style="--stat-accent: var(--accent)">
         <div class="stat-head"><span class="stat-label">Всего команд</span></div>
@@ -89,42 +106,46 @@
 
                     <div class="mb-2">
                         <label class="stat-label" for="action">Действие</label>
+                        {# Имена действий берутся из store.ACTION_LABELS — того
+                           же словаря, по которому идёт проверка возможностей
+                           узла. Раньше здесь стояли имена вида "KillProcess",
+                           а узел объявляет "kill_process", поэтому не
+                           проходило ни одно действие. #}
                         <select class="select w-100" id="action" name="action" required>
-                            <option value="BlockIp">Блокировать IP-адрес</option>
-                            <option value="UnblockIp">Разблокировать IP-адрес</option>
-                            <option value="KillProcess">Завершить процесс</option>
-                            <option value="DisableUser">Заблокировать пользователя</option>
-                            <option value="EnableUser">Разблокировать пользователя</option>
-                            <option value="IsolateHost">Изолировать узел</option>
-                            <option value="ReleaseHost">Снять изоляцию</option>
-                            <option value="CollectForensics">Собрать данные</option>
-                            <option value="QuarantineFile">Поместить файл в карантин</option>
-                            <option value="PingAction">Проверить доступность механизма</option>
+                            {% for name, label in actions %}
+                                <option value="{{ name }}">{{ label }}</option>
+                            {% endfor %}
                         </select>
                     </div>
 
                     <div class="mb-2">
                         <label class="stat-label" for="target">Описание цели</label>
                         <input class="input w-100" type="text" id="target" name="target"
-                               placeholder="например: 203.0.113.45, попытки подбора пароля">
+                               placeholder="например: попытка подбора пароля по SSH">
                     </div>
 
                     <div class="mb-2">
                         <label class="stat-label" for="param_ip">IP-адрес</label>
                         <input class="input w-100" type="text" id="param_ip" name="param_ip"
-                               placeholder="для BlockIp / UnblockIp">
+                               placeholder="для block_ip и unblock_ip, например 203.0.113.45">
                     </div>
 
                     <div class="mb-2">
-                        <label class="stat-label" for="param_pid">Идентификатор процесса</label>
+                        <label class="stat-label" for="param_pid">
+                            PID процесса <span class="text-muted">(число, не имя)</span>
+                        </label>
                         <input class="input w-100" type="text" id="param_pid" name="param_pid"
-                               placeholder="для KillProcess">
+                               placeholder="для kill_process, например 4821">
+                        <span class="text-muted text-xs">
+                            Нужен именно номер процесса: имя здесь не подойдёт.
+                            Номер виден в карточке узла в списке процессов.
+                        </span>
                     </div>
 
                     <div class="mb-3">
                         <label class="stat-label" for="param_user">Пользователь</label>
                         <input class="input w-100" type="text" id="param_user" name="param_user"
-                               placeholder="для DisableUser / EnableUser">
+                               placeholder="для disable_user и enable_user, например deploy">
                     </div>
 
                     <button class="btn btn-primary w-100" type="submit">

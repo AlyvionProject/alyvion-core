@@ -22,7 +22,9 @@
                     {{ c.issued_at[0:10] }}<br>{{ c.issued_at[11:19] }}
                 </td>
                 <td class="cell-strong">{{ c.agent_name }}</td>
-                <td class="cell-mono">{{ c.action }}</td>
+                <td>{{ action_label(c.action) }}
+                    <span class="cell-mono text-xs text-muted">{{ c.action }}</span>
+                </td>
                 <td class="cell-muted cell-truncate">{{ c.target_summary }}</td>
                 <td>
                     <span class="badge {{ badge_class(c.status) }}">{{ c.status }}</span>

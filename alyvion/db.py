@@ -299,7 +299,12 @@ def connect() -> Connection:
     это не ломается при изменении порядка колонок в SELECT *.
     """
     if config.DB_BACKEND == "sqlite":
-        config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+        # Каталог создаётся по фактическому пути к базе, а не по DATA_DIR.
+        # Это разные вещи: ALYVION_DB может указывать в другое место
+        # (например, data/тест/alyvion.db), и тогда создание DATA_DIR
+        # не помогает — sqlite отвечает «unable to open database file»,
+        # не говоря, какого именно каталога не хватает.
+        config.DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 
         # timeout: сколько ждать снятия блокировки, прежде чем вернуть
         # ошибку. Без него два писателя (приём данных и панель) давали бы

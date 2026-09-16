@@ -198,7 +198,7 @@ def read_core_rss_kb(pid: int) -> int:
 
 
 def find_core_pid() -> int:
-    """Ищет процесс core/main.py, поднятый отдельно."""
+    """Ищет запущенный процесс Core, поднятый отдельно."""
     for entry in os.listdir("/proc"):
         if not entry.isdigit():
             continue

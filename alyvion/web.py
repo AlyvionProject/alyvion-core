@@ -22,6 +22,8 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+from typing import Any
+from urllib.parse import quote
 
 from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -76,6 +78,12 @@ def badge_class(value: str | None) -> str:
 
 
 templates.env.globals["badge_class"] = badge_class
+
+# Подпись действия для таблиц. В базе хранится техническое имя
+# ('kill_process'), а оператору понятнее «Завершить процесс». Если имя
+# неизвестно (например, команда пришла от старой версии Core), оно
+# показывается как есть — лучше техническое имя, чем пустая ячейка.
+templates.env.globals["action_label"] = lambda name: store.ACTION_LABELS.get(name, name or "—")
 
 
 def _base_context(request: Request, active: str) -> dict:
@@ -197,8 +205,14 @@ def page_events(
 # ===========================================================================
 
 @app.get("/response", response_class=HTMLResponse)
-def page_response(request: Request):
-    """Реагирование: список команд и форма выдачи новой."""
+def page_response(request: Request, error: str = "", ok: str = ""):
+    """Реагирование: список команд и форма выдачи новой.
+
+    Параметры error/ok приходят в адресе после перенаправления. Так
+    результат выдачи команды виден оператору: раньше отказ уходил только
+    в журнал, а страница открывалась заново как ни в чём не бывало —
+    со стороны выглядело, будто кнопка не работает.
+    """
     return _render(
         request,
         "response.html",
@@ -206,6 +220,13 @@ def page_response(request: Request):
         commands=store.list_commands(limit=100),
         agents=store.list_agents(),
         commands_stats=store.commands_stats(),
+        # Пары (имя действия, подпись) — из того же словаря, по которому
+        # проверяются возможности узла.
+        actions=sorted(
+            store.ACTION_LABELS.items(), key=lambda kv: store.ACTION_TO_PROTO.get(kv[0], 99)
+        ),
+        error=error,
+        ok=ok,
     )
 
 
@@ -486,14 +507,33 @@ def issue_command(
     Проверки выполняет store.issue_command: реагирование разрешено
     конфигурацией и действие объявлено в возможностях узла.
     Затем команда отправляется по живому каналу, если узел на связи.
+
+    Результат возвращается в адресе (error/ok), чтобы оператор увидел
+    причину отказа на странице, а не искал её в журнале Core.
     """
-    parameters = {}
-    if param_ip:
-        parameters["ip"] = param_ip
+    parameters: dict[str, Any] = {}
+
+    # PID проверяется здесь, а не в момент отправки. Драйвер канала
+    # приводит его через int(), и нечисловое значение — например, имя
+    # процесса вместо номера — обернулось бы ошибкой 500 уже после того,
+    # как команда записана в базу.
     if param_pid:
-        parameters["pid"] = param_pid
+        pid_text = param_pid.strip()
+        if not pid_text.isdigit():
+            message = (
+                f"Идентификатор процесса должен быть числом, а получено «{param_pid}». "
+                "Номер процесса указан в карточке узла в списке процессов."
+            )
+            log.warning("команда не выдана: %s", message)
+            return RedirectResponse(
+                url=f"/response?error={quote(message)}", status_code=303
+            )
+        parameters["pid"] = int(pid_text)
+
+    if param_ip:
+        parameters["ip"] = param_ip.strip()
     if param_user:
-        parameters["user"] = param_user
+        parameters["user"] = param_user.strip()
 
     command, error = store.issue_command(
         agent_id=agent_id,
@@ -504,17 +544,28 @@ def issue_command(
 
     if error:
         log.warning("команда отклонена: %s", error)
+        return RedirectResponse(
+            url=f"/response?error={quote(error)}", status_code=303
+        )
+
+    # Пытаемся доставить немедленно. Если узел не на связи, команда
+    # остаётся в статусе 'pending' и уйдёт при подключении —
+    # отдельная служба доставки для этого не нужна, потому что
+    # реестр подключений и приём данных живут в одном процессе.
+    delivered, message = gateway.send_command(command)
+
+    if delivered:
+        store.mark_command_sent(command["command_uid"])
+        log.info("команда %s отправлена узлу %s", command["command_uid"], agent_id)
+        outcome = (
+            f"Команда «{store.ACTION_LABELS.get(action, action)}» "
+            f"отправлена узлу {agent_id}."
+        )
     else:
-        # Пытаемся доставить немедленно. Если узел не на связи, команда
-        # остаётся в статусе 'pending' и уйдёт при подключении —
-        # отдельная служба доставки для этого не нужна, потому что
-        # реестр подключений и приём данных живут в одном процессе.
-        delivered, message = gateway.send_command(command)
+        log.info("команда %s ожидает узла: %s", command["command_uid"], message)
+        outcome = (
+            f"Команда «{store.ACTION_LABELS.get(action, action)}» сохранена. "
+            f"{message}"
+        )
 
-        if delivered:
-            store.mark_command_sent(command["command_uid"])
-            log.info("команда %s отправлена узлу %s", command["command_uid"], agent_id)
-        else:
-            log.info("команда %s ожидает узла: %s", command["command_uid"], message)
-
-    return RedirectResponse(url="/response", status_code=303)
+    return RedirectResponse(url=f"/response?ok={quote(outcome)}", status_code=303)
