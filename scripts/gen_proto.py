@@ -1,6 +1,6 @@
 """Генерация Python-стабов gRPC из общего proto-файла.
 
-Запуск (из корня alyvion-py):
+Запуск (из корня alyvion-core):
     .venv\\Scripts\\python.exe scripts\\gen_proto.py
 
 ЗАЧЕМ ЭТОТ СКРИПТ, А НЕ ПРОСТО КОМАНДА protoc.
@@ -24,17 +24,16 @@ import subprocess
 import sys
 from pathlib import Path
 
-# Корень пакета alyvion-py (alyvion-core/alyvion-py) и корень репозитория
-# alyvion-core.
+# Корень репозитория alyvion-core (скрипт лежит в alyvion-core/scripts).
 BASE_DIR = Path(__file__).resolve().parent.parent
-CORE_DIR = BASE_DIR.parent
+CORE_DIR = BASE_DIR
 
 # Контракт лежит в ОТДЕЛЬНОМ репозитории alyvion-shared, который подключён
 # к alyvion-core git-сабмодулем. Путь ОДИН и строго фиксирован.
 #
 # Почему путь ровно один, без поиска альтернатив. Смысл сабмодуля в том, что
 # контракт берётся с ЗАКРЕПЛЁННОГО коммита — одного и того же для Core,
-# агента и этого прототипа. Любой запасной путь это ломает: если рядом
+# агента и Python-ядра. Любой запасной путь это ломает: если рядом
 # окажется рабочая копия alyvion-shared на другой ревизии, стабы молча
 # сгенерируются из НЕзакреплённого контракта, и рассинхрон проявится не при
 # генерации, а обрывом потока на живом узле. Именно так уже произошло:
@@ -45,7 +44,7 @@ CORE_DIR = BASE_DIR.parent
 # одной командой, а не подстановкой другого файла.
 PROTO_DIR = CORE_DIR / "external" / "alyvion-shared" / "proto"
 PROTO_FILE = PROTO_DIR / "alyvion.proto"
-OUT_DIR = BASE_DIR / "core" / "pb"
+OUT_DIR = BASE_DIR / "alyvion" / "pb"
 
 
 def main() -> int:

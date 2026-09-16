@@ -1,28 +1,24 @@
-"""Панель оператора на FastAPI + htmx.
+"""Панель оператора: FastAPI + Jinja2 + htmx.
 
-ГЛАВНОЕ РЕШЕНИЕ: никакого JavaScript-фреймворка и никакой сборки.
+ПОЧЕМУ ШАБЛОНЫ, А НЕ КЛИЕНТСКИЙ ФРЕЙМВОРК. Панель — это таблицы и формы,
+которые надо обновлять по таймеру. htmx даёт ровно это: сервер отдаёт
+готовый фрагмент HTML, браузер подставляет его в нужное место. Ни сборки,
+ни пакетного менеджера, ни состояния на клиенте.
 
-Живое обновление делается атрибутом htmx в разметке:
+ПРО ОБНОВЛЕНИЕ. Фрагменты (маршруты с префиксом /partial) — это те же
+шаблоны, что рисуют полную страницу; отдельный REST-слой не нужен. Так
+исключается ситуация, когда таблица на странице и та же таблица,
+приходящая по API, рисуются разным кодом и постепенно начинают
+показывать разное.
 
-    <div hx-get="/partial/agents" hx-trigger="every 5s" hx-swap="outerHTML">
-
-Браузер сам раз в 5 секунд запрашивает фрагмент HTML и подменяет его.
-Не нужен ни WebSocket, ни клиентский роутер, ни npm, ни сборщик.
-
-СРАВНИТЕ С BLAZOR SERVER. Там живое обновление требовало:
-  * постоянного circuit-соединения с браузером;
-  * понимания, что scoped-сервисы живут столько же, сколько открыта вкладка
-    (из-за этого DbContext в панели жил всю сессию оператора);
-  * StateHasChanged и InvokeAsync для перерисовки;
-  * PeriodicTimer в базовом классе страницы.
-
-Здесь ничего этого нет: сервер отдаёт HTML, htmx его подставляет.
-
-ПОЧЕМУ ОБРАБОТЧИКИ — ОБЫЧНЫЕ def, А НЕ async def.
-FastAPI выполняет синхронные обработчики в пуле потоков, поэтому
-блокирующие вызовы sqlite3 не останавливают event loop. Если объявить их
-как async def с обычным sqlite3, панель зависнет на первом же запросе.
+ПРО ТЯЖЁЛЫЕ ОБРАБОТЧИКИ. Все маршруты объявлены обычными функциями
+(`def`), а не `async def`. Это не упущение: FastAPI выполняет обычные
+функции в пуле потоков, поэтому блокирующие вызовы базы данных не
+останавливают цикл обработки событий. Если объявить их как `async def`,
+панель зависнет на первом же запросе к базе.
 """
+
+from __future__ import annotations
 
 import logging
 from pathlib import Path
@@ -32,49 +28,111 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-import config
-import gateway
-import store
+from . import config, gateway, store
 
 log = logging.getLogger("core.web")
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-app = FastAPI(title="Alyvion Core (прототип на Python)")
+app = FastAPI(title="Alyvion Core — консоль оператора")
 
-# Статика: локальная копия htmx, чтобы панель работала без интернета.
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 
 templates = Jinja2Templates(directory=BASE_DIR / "templates")
 
+# Общий контекст для всех шаблонов: боковое меню показывает счётчики
+# и подсвечивает активный пункт, поэтому эти данные нужны везде.
+templates.env.globals["app_version"] = config.SERVER_VERSION
+
+
+def badge_class(value: str | None) -> str:
+    """Превращает значение состояния в имя класса оформления.
+
+    Значения в базе записаны с подчёркиванием ('timed_out',
+    'false_positive'), а классы в таблице стилей — без него
+    ('badge-timedout', 'badge-falsepositive'). Подстановка «в лоб»
+    дала бы несуществующий класс и серый бейдж без цвета, причём
+    заметить это можно было бы только глазами в браузере.
+
+    Неизвестное значение безопасно превращается в 'badge-info'.
+    """
+    if not value:
+        return "badge-info"
+
+    known = {
+        # состояние узла
+        "online", "offline", "degraded", "revoked",
+        # серьёзность события
+        "info", "low", "medium", "high", "critical",
+        # состояние команды
+        "pending", "sent", "succeeded", "failed", "rejected", "timed_out",
+        # состояние инцидента
+        "new", "investigating", "contained", "resolved", "false_positive",
+    }
+    if value not in known:
+        return "badge-info"
+
+    return "badge-" + value.replace("_", "")
+
+
+templates.env.globals["badge_class"] = badge_class
+
+
+def _base_context(request: Request, active: str) -> dict:
+    """Данные, нужные каркасу страницы (меню и счётчики)."""
+    return {
+        "request": request,
+        "active": active,
+        "summary": store.agent_summary(),
+        "incident_counts": store.count_incidents_by_status(),
+        "online_now": gateway.registry.online_count(),
+    }
+
+
+def _render(request: Request, name: str, active: str, status_code: int = 200, **extra):
+    """Рисует страницу, дополняя общий контекст частным.
+
+    status_code нужен странице «не найдено»: она должна отдавать 404,
+    а не 200. С кодом 200 отсутствующий объект выглядел бы для браузера,
+    поисковых систем и систем мониторинга как успешно открытая страница,
+    и автоматика не заметила бы битую ссылку.
+    """
+    context = _base_context(request, active)
+    context.update(extra)
+    return templates.TemplateResponse(
+        request=request, name=name, context=context, status_code=status_code
+    )
+
 
 # ===========================================================================
-#  Полные страницы
+#  Обзор
 # ===========================================================================
 
 @app.get("/", response_class=HTMLResponse)
 def page_overview(request: Request):
-    """Обзор: сводка по узлам и событиям."""
-    return templates.TemplateResponse(
-        request=request,
-        name="overview.html",
-        context={
-            "summary": store.agent_summary(),
-            "agents": store.list_agents()[:5],
-            "events": store.list_events(limit=10),
-            "actions": store.list_commands(limit=5),
-        },
+    """Обзор: состояние парка узлов, события и итоги реагирования."""
+    return _render(
+        request,
+        "overview.html",
+        "overview",
+        events=store.list_events(limit=8),
+        agents=store.list_agents(limit=8),
+        commands=store.list_commands(limit=5),
+        severity_counts=store.events_by_severity(limit_secs=86400),
+        commands_stats=store.commands_stats(),
+        rules_stats=store.count_rules(),
+        series=store.events_recent_series(hours=24),
     )
 
+
+# ===========================================================================
+#  Узлы
+# ===========================================================================
 
 @app.get("/agents", response_class=HTMLResponse)
 def page_agents(request: Request):
-    """Реестр узлов."""
-    return templates.TemplateResponse(
-        request=request,
-        name="agents.html",
-        context={"agents": store.list_agents(), "summary": store.agent_summary()},
-    )
+    """Реестр защищаемых узлов."""
+    return _render(request, "agents.html", "agents", agents=store.list_agents())
 
 
 @app.get("/agents/{agent_id}", response_class=HTMLResponse)
@@ -82,28 +140,31 @@ def page_agent_detail(request: Request, agent_id: str):
     """Карточка узла: ресурсы, процессы, последние события."""
     agent = store.get_agent(agent_id)
     if agent is None:
-        return templates.TemplateResponse(
-            request=request,
-            name="not_found.html",
-            context={"what": f"Узел {agent_id}"},
-            status_code=404,
+        return _render(
+            request, "not_found.html", "agents",
+            status_code=404, what=f"Узел {agent_id}",
         )
 
-    return templates.TemplateResponse(
-        request=request,
-        name="agent_detail.html",
-        context={
-            "agent": agent,
-            "processes": store.list_processes(agent_id, limit=25),
-            "events": [
-                e for e in store.list_events(limit=200)
-                if e["agent_name"] == agent_id
-            ][:10],
-            "summary": store.agent_summary(),
-            "online": gateway.registry.find(agent_id) is not None,
-        },
+    return _render(
+        request,
+        "agent_detail.html",
+        "agents",
+        agent=agent,
+        processes=store.list_processes(agent_id, limit=50),
+        events=[
+            e for e in store.list_events(limit=300)
+            if e["agent_name"] == agent_id
+        ][:10],
+        # Реестр подключений живёт в этом же процессе, поэтому здесь
+        # видно, открыт ли канал ПРЯМО СЕЙЧАС, а не только «когда-то
+        # выходил на связь».
+        connected=gateway.registry.find(agent_id) is not None,
     )
 
+
+# ===========================================================================
+#  События
+# ===========================================================================
 
 @app.get("/events", response_class=HTMLResponse)
 def page_events(
@@ -112,80 +173,278 @@ def page_events(
     agent: str = "",
     search: str = "",
 ):
-    """Лента событий с фильтрами."""
-    return templates.TemplateResponse(
-        request=request,
-        name="events.html",
-        context={
-            "events": store.list_events(
-                limit=100,
-                severity=severity or None,
-                agent_name=agent or None,
-                search=search or None,
-            ),
-            "severity": severity,
-            "agent": agent,
-            "search": search,
-            "summary": store.agent_summary(),
-        },
+    """Лента событий информационной безопасности с фильтрами."""
+    return _render(
+        request,
+        "events.html",
+        "events",
+        events=store.list_events(
+            limit=200,
+            severity=severity or None,
+            agent_name=agent or None,
+            search=search or None,
+        ),
+        severity=severity,
+        agent=agent,
+        search=search,
+        agents=store.list_agents(),
+        severity_counts=store.events_by_severity(limit_secs=86400),
     )
 
 
-@app.get("/audit", response_class=HTMLResponse)
-def page_audit(request: Request):
-    """Журнал аудита."""
-    return templates.TemplateResponse(
-        request=request,
-        name="audit.html",
-        context={"entries": store.list_audit(limit=100), "summary": store.agent_summary()},
-    )
-
+# ===========================================================================
+#  Реагирование
+# ===========================================================================
 
 @app.get("/response", response_class=HTMLResponse)
 def page_response(request: Request):
     """Реагирование: список команд и форма выдачи новой."""
-    return templates.TemplateResponse(
-        request=request,
-        name="response.html",
-        context={
-            "commands": store.list_commands(limit=50),
-            "agents": store.list_agents(),
-            "summary": store.agent_summary(),
+    return _render(
+        request,
+        "response.html",
+        "response",
+        commands=store.list_commands(limit=100),
+        agents=store.list_agents(),
+        commands_stats=store.commands_stats(),
+    )
+
+
+# ===========================================================================
+#  Инциденты
+#
+#  Раздел присутствует, потому что так устроена архитектура: события
+#  должны объединяться в инциденты. Но движка корреляции нет, поэтому
+#  инциденты никто не создаёт, и таблица пуста. Страница показывает это
+#  прямо, а не рисует выдуманные данные.
+# ===========================================================================
+
+@app.get("/incidents", response_class=HTMLResponse)
+def page_incidents(request: Request, status: str = "", search: str = ""):
+    """Список инцидентов информационной безопасности."""
+    return _render(
+        request,
+        "incidents.html",
+        "incidents",
+        incidents=store.list_incidents(
+            limit=100,
+            status=status or None,
+            search=search or None,
+        ),
+        status=status,
+        search=search,
+    )
+
+
+@app.get("/incidents/{incident_id}", response_class=HTMLResponse)
+def page_incident_detail(request: Request, incident_id: int):
+    """Карточка инцидента с лентой развития."""
+    incident = store.get_incident(incident_id)
+    if incident is None:
+        return _render(
+            request, "not_found.html", "incidents",
+            status_code=404, what=f"Инцидент №{incident_id}",
+        )
+
+    return _render(
+        request,
+        "incident_detail.html",
+        "incidents",
+        incident=incident,
+        agent=(
+            store.get_agent_by_db_id(incident["agent_db_id"])
+            if incident.get("agent_db_id") else None
+        ),
+        commands=store.list_commands(limit=100, agent_name=incident.get("agent_name")),
+    )
+
+
+# ===========================================================================
+#  Правила
+#
+#  Таблица есть, движка исполнения правил нет. Раздел показывает
+#  имеющиеся правила (если оператор их завёл) и поясняет, что срабатывать
+#  они пока не могут.
+# ===========================================================================
+
+@app.get("/rules", response_class=HTMLResponse)
+def page_rules(request: Request):
+    """Правила обнаружения."""
+    return _render(
+        request, "rules.html", "rules",
+        rules=store.list_rules(),
+        rules_stats=store.count_rules(),
+    )
+
+
+@app.post("/rules/{rule_id}/toggle")
+def toggle_rule(rule_id: int, enabled: str = Form("1")):
+    """Включает или выключает правило."""
+    turned_on = enabled == "1"
+    changed = store.set_rule_enabled(rule_id, turned_on)
+
+    con = store.connect()
+    try:
+        store.write_audit(
+            con,
+            "rules",
+            "toggle",
+            f"Правило №{rule_id}: {'включено' if turned_on else 'выключено'}"
+            if changed else f"Правило №{rule_id} не найдено",
+            target=f"rule:{rule_id}",
+            severity="info" if changed else "warning",
+        )
+        con.commit()
+    finally:
+        con.close()
+
+    return RedirectResponse(url="/rules", status_code=303)
+
+
+# ===========================================================================
+#  Параметры
+# ===========================================================================
+
+@app.get("/settings", response_class=HTMLResponse)
+def page_settings(request: Request):
+    """Параметры Core и состояние подсистем."""
+    components = [
+        {
+            "name": "Приём данных от агентов (gRPC)",
+            "description": "Регистрация узлов, телеметрия, события ИБ",
+            "ready": True,
         },
+        {
+            "name": "Нормализация событий",
+            "description": "Приведение событий к единой схеме",
+            "ready": True,
+        },
+        {
+            "name": "Реагирование",
+            "description": "Выдача команд и контроль результата",
+            "ready": True,
+        },
+        {
+            "name": "Журнал аудита",
+            "description": "Неотчуждаемый журнал значимых действий",
+            "ready": True,
+        },
+        {
+            "name": "Движок корреляции",
+            "description": "Объединение событий в инциденты",
+            "ready": False,
+        },
+        {
+            "name": "Движок правил",
+            "description": "Выявление аномального поведения узлов",
+            "ready": False,
+        },
+        {
+            "name": "Оценка риска",
+            "description": "Расчёт риск-балла инцидента",
+            "ready": False,
+        },
+    ]
+
+    # Сведения о хранилище. Пароль в интерфейс не выводится.
+    if config.DB_BACKEND == "sqlite":
+        storage = {
+            "backend": "SQLite",
+            "location": str(config.DB_PATH),
+            "note": "Файловая база. Подходит для стенда и разработки.",
+        }
+    else:
+        storage = {
+            "backend": "PostgreSQL",
+            "location": _safe_dsn(config.DATABASE_URL),
+            "note": "Сетевая СУБД. Пул соединений до "
+                    f"{config.DB_POOL_MAX} подключений.",
+        }
+
+    return _render(
+        request,
+        "settings.html",
+        "settings",
+        components=components,
+        storage=storage,
+        operators=store.list_operators(),
+        ports={"grpc": config.GRPC_PORT, "web": config.WEB_PORT},
+        intervals={
+            "telemetry": config.TELEMETRY_INTERVAL_SECS,
+            "heartbeat": config.HEARTBEAT_INTERVAL_SECS,
+            "degraded": config.DEGRADED_AFTER_SECS,
+            "offline": config.OFFLINE_AFTER_SECS,
+        },
+        limits={
+            "processes": config.MAX_PROCESSES_PER_AGENT,
+            "events_batch": config.MAX_EVENTS_PER_BATCH,
+            "command_ttl": config.PENDING_COMMAND_TTL_SECS,
+            "workers": config.GRPC_MAX_WORKERS,
+        },
+    )
+
+
+def _safe_dsn(dsn: str) -> str:
+    """Убирает пароль из строки подключения для показа в интерфейсе."""
+    parts = []
+    for token in dsn.split():
+        if token.startswith("password="):
+            parts.append("password=***")
+        else:
+            parts.append(token)
+    return " ".join(parts)
+
+
+# ===========================================================================
+#  Аудит
+# ===========================================================================
+
+@app.get("/audit", response_class=HTMLResponse)
+def page_audit(request: Request, category: str = ""):
+    """Журнал значимых действий."""
+    entries = store.list_audit(limit=300)
+    if category:
+        entries = [e for e in entries if e["category"] == category]
+
+    categories = sorted({e["category"] for e in store.list_audit(limit=300)})
+
+    return _render(
+        request, "audit.html", "audit",
+        entries=entries,
+        category=category,
+        categories=categories,
     )
 
 
 @app.get("/not-found", response_class=HTMLResponse)
 def page_not_found(request: Request):
-    return templates.TemplateResponse(
-        request=request, name="not_found.html", context={"what": "Страница"}
-    )
+    return _render(request, "not_found.html", "", what="Страница")
 
 
 # ===========================================================================
 #  Фрагменты для htmx
-#
-#  Это не отдельный API: те же шаблоны, что рисуют полную страницу,
-#  возвращают только таблицу или карточку. Отдельный слой REST не нужен.
 # ===========================================================================
 
 @app.get("/partial/agents", response_class=HTMLResponse)
 def partial_agents(request: Request):
-    """Таблица узлов — обновляется каждые 5 секунд."""
+    """Таблица узлов — обновляется по таймеру."""
     return templates.TemplateResponse(
         request=request,
         name="_agents_table.html",
-        context={"agents": store.list_agents()},
+        context={"agents": store.list_agents(), "online_now": gateway.registry.online_count()},
     )
 
 
 @app.get("/partial/summary", response_class=HTMLResponse)
 def partial_summary(request: Request):
-    """Счётчики верхней панели — обновляются каждые 5 секунд."""
+    """Счётчики в подвале меню — обновляются по таймеру."""
     return templates.TemplateResponse(
         request=request,
         name="_summary.html",
-        context={"summary": store.agent_summary(), "online": gateway.registry.online_count()},
+        context={
+            "summary": store.agent_summary(),
+            "online_now": gateway.registry.online_count(),
+            "incident_counts": store.count_incidents_by_status(),
+        },
     )
 
 
@@ -195,7 +454,17 @@ def partial_commands(request: Request):
     return templates.TemplateResponse(
         request=request,
         name="_commands_table.html",
-        context={"commands": store.list_commands(limit=50)},
+        context={"commands": store.list_commands(limit=100)},
+    )
+
+
+@app.get("/partial/events", response_class=HTMLResponse)
+def partial_events(request: Request):
+    """Лента событий — обновляется по таймеру."""
+    return templates.TemplateResponse(
+        request=request,
+        name="_events_table.html",
+        context={"events": store.list_events(limit=200)},
     )
 
 
@@ -239,7 +508,7 @@ def issue_command(
         # Пытаемся доставить немедленно. Если узел не на связи, команда
         # остаётся в статусе 'pending' и уйдёт при подключении —
         # отдельная служба доставки для этого не нужна, потому что
-        # реестр и приём данных живут в одном процессе.
+        # реестр подключений и приём данных живут в одном процессе.
         delivered, message = gateway.send_command(command)
 
         if delivered:
@@ -248,5 +517,4 @@ def issue_command(
         else:
             log.info("команда %s ожидает узла: %s", command["command_uid"], message)
 
-    # Возврат на страницу: htmx не используется, это обычная отправка формы.
     return RedirectResponse(url="/response", status_code=303)

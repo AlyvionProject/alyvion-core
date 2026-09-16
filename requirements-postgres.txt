@@ -1,0 +1,25 @@
+# Драйвер PostgreSQL для Alyvion Core.
+#
+# Ставится ДОПОЛНИТЕЛЬНО к requirements.txt и нужен только при работе
+# на PostgreSQL:
+#
+#     .venv/bin/python -m pip install -r requirements-postgres.txt
+#
+# Затем выберите движок и укажите строку подключения:
+#
+#     ALYVION_DB_BACKEND=postgres \
+#     ALYVION_DATABASE_URL="host=127.0.0.1 port=5432 dbname=alyvion user=alyvion password=alyvion" \
+#     .venv/bin/python -m alyvion
+#
+# Почему отдельным файлом: Core на SQLite не требует ничего, кроме
+# стандартной библиотеки, и держать бинарный драйвер в основных
+# зависимостях означало бы усложнять установку на учебном стенде.
+
+# psycopg 3 — современный драйвер. Вариант [binary] приносит готовый
+# бинарник libpq, поэтому системный PostgreSQL-клиент устанавливать
+# не требуется: достаточно самого сервера.
+psycopg[binary]==3.3.5
+
+# Пул соединений: соединение к сетевой СУБД заметно дороже файлового,
+# поэтому оно переиспользуется, а не открывается на каждый запрос.
+psycopg-pool==3.3.1

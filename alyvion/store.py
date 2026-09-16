@@ -1,29 +1,34 @@
 """Слой доступа к данным: явный SQL, без ORM.
 
-ГЛАВНОЕ ОТЛИЧИЕ ОТ .NET-ВЕРСИИ. Здесь нет EF Core и нет change tracking.
-Каждый запрос — это текст SQL в коде, и видно ровно то, что уходит в базу.
-Не нужно догадываться, какой SQL сгенерирует LINQ и в каком порядке.
+ЗДЕСЬ НЕТ ORM. Каждый запрос — это текст SQL в коде, и видно ровно то,
+что уходит в базу. Не нужно догадываться, какой SQL сгенерирует
+конструктор запросов и в каком порядке.
 
-ПОЧЕМУ sqlite3 ИЗ СТАНДАРТНОЙ БИБЛИОТЕКИ, А НЕ SQLAlchemy.
-SQLAlchemy устроен так же, как EF Core: есть сессии, отслеживание изменений
-и ленивая загрузка связей. Это ровно та магия, из-за которой .NET-версия
-читается тяжело. Поэтому — голый sqlite3.
+ПОЧЕМУ НЕ SQLAlchemy. SQLAlchemy устроен по образцу ORM: сессии,
+отслеживание изменений, ленивая загрузка связей. Это ровно та магия,
+из-за которой запрос читается тяжело. Поэтому — явный SQL.
 
-ПРО ПОТОКИ. sqlite3-соединение нельзя использовать из разных потоков
-одновременно. В прототипе работают два сервера (gRPC и панель), поэтому
-соединение создаётся НА КАЖДЫЙ ВЫЗОВ (функция connect()). SQLite открывает
-файл мгновенно, а отсутствие разделяемого состояния избавляет от целого
-класса ошибок. При росте нагрузки это заменяется на пул соединений.
+ПРО ДВА ДВИЖКА. Запросы в этом файле пишутся один раз, с плейсхолдерами
+`?`, и не знают, какая СУБД под ними. Перевод на язык конкретного движка
+(`?` -> `%s`, PRAGMA, типы колонок) целиком живёт в db.py. Благодаря этому
+переключение SQLite <-> PostgreSQL не требует правок здесь.
+
+ПРО ПОТОКИ. Соединение нельзя использовать из разных потоков
+одновременно. Работают два сервера (gRPC-приём и панель), поэтому
+соединение берётся НА КАЖДЫЙ ВЫЗОВ (функция connect()). Для SQLite это
+почти бесплатно — открыть файл, — а отсутствие разделяемого состояния
+избавляет от целого класса ошибок. Для PostgreSQL соединение при этом
+не открывается заново, а берётся из пула (см. db.py).
 """
 
 import json
-import sqlite3
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
-import config
+from . import config, db
+from .db import Connection
 
 # ---------------------------------------------------------------------------
 #  Отображение перечислений протокола в текст базы.
@@ -120,46 +125,15 @@ OS_FAMILIES = {"linux", "windows", "database", "unknown"}
 
 # ===========================================================================
 #  Соединение
+#
+#  Открытие и настройка соединения, а также создание таблиц живут в db.py:
+#  это единственное место, которое знает, SQLite под нами или PostgreSQL.
+#  Здесь остаются только короткие псевдонимы, чтобы вызовы в коде читались
+#  как прежде — connect() и init_db().
 # ===========================================================================
 
-def connect() -> sqlite3.Connection:
-    """Открывает соединение с базой, настроенное для чтения и записи.
-
-    row_factory = sqlite3.Row позволяет обращаться к колонкам по имени:
-        row["hostname"]      вместо      row[3]
-    Это заметно читаемее и не ломается при изменении порядка колонок.
-    """
-    config.DATA_DIR.mkdir(parents=True, exist_ok=True)
-
-    # timeout: сколько ждать снятия блокировки, прежде чем вернуть ошибку.
-    # Без него два писателя (gRPC-приём и панель) давали бы
-    # "database is locked" на первом же пересечении.
-    con = sqlite3.connect(config.DB_PATH, timeout=10.0)
-    con.row_factory = sqlite3.Row
-
-    # WAL: читатели не блокируют писателя и наоборот. Для схемы
-    # «постоянная запись телеметрии + частые чтения из панели» это важно.
-    con.execute("PRAGMA journal_mode = WAL")
-    con.execute("PRAGMA synchronous = NORMAL")
-    con.execute("PRAGMA foreign_keys = ON")
-    return con
-
-
-def init_db() -> None:
-    """Создаёт таблицы при первом запуске.
-
-    executescript выполняет весь schema.sql целиком. Повторный вызов
-    безопасен: в файле везде CREATE TABLE IF NOT EXISTS.
-    """
-    schema_file = Path(__file__).resolve().parent / "schema.sql"
-    sql = schema_file.read_text(encoding="utf-8")
-
-    con = connect()
-    try:
-        con.executescript(sql)
-        con.commit()
-    finally:
-        con.close()
+connect = db.connect
+init_db = db.init_db
 
 
 # ===========================================================================
@@ -202,7 +176,7 @@ def iso_minus_secs(seconds: int) -> str:
 
 
 def write_audit(
-    con: sqlite3.Connection,
+    con: Connection,
     category: str,
     action: str,
     message: str,
@@ -906,20 +880,23 @@ def expire_stale_commands(ttl_secs: int) -> int:
         con.close()
 
 
-def list_commands(limit: int = 50) -> list[dict]:
-    """Последние команды реагирования для страницы «Реагирование»."""
+def list_commands(limit: int = 50, agent_name: str | None = None) -> list[dict]:
+    """Последние команды реагирования для страницы «Реагирование».
+
+    agent_name нужен карточке инцидента: там показываются только команды,
+    выданные по этому узлу, а не весь список.
+    """
+    sql = "SELECT * FROM response_commands"
+    params: list[Any] = []
+    if agent_name:
+        sql += " WHERE agent_name = ?"
+        params.append(agent_name)
+    sql += " ORDER BY issued_at DESC LIMIT ?"
+    params.append(limit)
+
     con = connect()
     try:
-        return [
-            dict(r)
-            for r in con.execute(
-                """
-                SELECT * FROM response_commands
-                ORDER BY issued_at DESC LIMIT ?
-                """,
-                (limit,),
-            ).fetchall()
-        ]
+        return [dict(r) for r in con.execute(sql, params).fetchall()]
     finally:
         con.close()
 
@@ -931,8 +908,12 @@ def list_commands(limit: int = 50) -> list[dict]:
 #  панель общается с базой: она ничего не пишет напрямую.
 # ===========================================================================
 
-def list_agents() -> list[dict]:
-    """Список узлов для страницы «Агенты»."""
+def list_agents(limit: int | None = None) -> list[dict]:
+    """Список узлов для страницы «Агенты».
+
+    limit нужен обзору, где показываются только первые узлы; без него
+    возвращается весь парк.
+    """
     con = connect()
     try:
         return [
@@ -959,6 +940,8 @@ def list_agents() -> list[dict]:
                     END,
                     agent_id
                 """
+                + (" LIMIT ?" if limit else ""),
+                ((limit,) if limit else ()),
             ).fetchall()
         ]
     finally:
@@ -1090,5 +1073,253 @@ def list_audit(limit: int = 100) -> list[dict]:
                 "SELECT * FROM audit_log ORDER BY timestamp DESC LIMIT ?", (limit,)
             ).fetchall()
         ]
+    finally:
+        con.close()
+
+
+# ===========================================================================
+#  Инциденты, правила, операторы
+#
+#  ВАЖНО ПО СМЫСЛУ. Эти разделы присутствуют, потому что так устроена
+#  архитектура: события, приходящие от агентов, должны превращаться
+#  в инциденты, а правила — описывать условия их создания. Но движков
+#  корреляции и обнаружения в этой версии НЕТ, поэтому создавать инциденты
+#  и исполнять правила нечем.
+#
+#  Следствие: таблицы существуют и читаются, однако записи в них появляются
+#  только если их создал оператор. Выдуманные данные сюда не помещаются
+#  намеренно — иначе интерфейс выглядел бы работающим там, где ничего
+#  не происходит. Разделы показывают пустое состояние с пояснением.
+# ===========================================================================
+
+def list_incidents(
+    limit: int = 50,
+    status: str | None = None,
+    search: str | None = None,
+) -> list[dict]:
+    """Список инцидентов с необязательными фильтрами."""
+    where: list[str] = []
+    params: list[Any] = []
+
+    if status:
+        where.append("status = ?")
+        params.append(status)
+
+    if search:
+        where.append("(title LIKE ? OR number LIKE ? OR agent_name LIKE ?)")
+        term = f"%{search}%"
+        params.extend([term, term, term])
+
+    sql = "SELECT * FROM incidents"
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    sql += " ORDER BY created_at DESC LIMIT ?"
+    params.append(limit)
+
+    con = connect()
+    try:
+        return [dict(r) for r in con.execute(sql, params).fetchall()]
+    finally:
+        con.close()
+
+
+def get_incident(incident_id: int) -> dict | None:
+    """Один инцидент со своей лентой развития."""
+    con = connect()
+    try:
+        row = con.execute(
+            "SELECT * FROM incidents WHERE id = ?", (incident_id,)
+        ).fetchone()
+        if row is None:
+            return None
+
+        incident = dict(row)
+        incident["timeline"] = [
+            dict(r)
+            for r in con.execute(
+                "SELECT * FROM incident_timeline WHERE incident_id = ? ORDER BY timestamp",
+                (incident_id,),
+            ).fetchall()
+        ]
+        return incident
+    finally:
+        con.close()
+
+
+def count_incidents_by_status() -> dict:
+    """Счётчики инцидентов по состояниям — для обзора и бокового меню."""
+    con = connect()
+    try:
+        row = con.execute(
+            """
+            SELECT
+                COUNT(*)                                                        AS total,
+                SUM(CASE WHEN status = 'new'           THEN 1 ELSE 0 END)       AS new,
+                SUM(CASE WHEN status = 'investigating' THEN 1 ELSE 0 END)       AS investigating,
+                SUM(CASE WHEN status = 'contained'     THEN 1 ELSE 0 END)       AS contained,
+                SUM(CASE WHEN status = 'resolved'      THEN 1 ELSE 0 END)       AS resolved,
+                SUM(CASE WHEN status = 'false_positive' THEN 1 ELSE 0 END)      AS false_positive,
+                SUM(CASE WHEN status NOT IN ('resolved', 'false_positive')
+                         THEN 1 ELSE 0 END)                                     AS active,
+                SUM(CASE WHEN priority = 'critical'
+                          AND status NOT IN ('resolved', 'false_positive')
+                         THEN 1 ELSE 0 END)                                     AS critical_active
+            FROM incidents
+            """
+        ).fetchone()
+        return {k: (row[k] or 0) for k in row.keys()}
+    finally:
+        con.close()
+
+
+def list_rules(limit: int = 100) -> list[dict]:
+    """Список правил обнаружения."""
+    con = connect()
+    try:
+        return [
+            dict(r)
+            for r in con.execute(
+                "SELECT * FROM rules ORDER BY category, code LIMIT ?", (limit,)
+            ).fetchall()
+        ]
+    finally:
+        con.close()
+
+
+def set_rule_enabled(rule_id: int, enabled: bool) -> bool:
+    """Включает или выключает правило.
+
+    Возвращает False, если правила с таким идентификатором нет, — чтобы
+    панель могла отличить «переключили» от «нечего переключать», а не
+    молча показать успех.
+    """
+    con = connect()
+    try:
+        cur = con.execute(
+            "UPDATE rules SET enabled = ?, updated_at = ? WHERE id = ?",
+            (1 if enabled else 0, now_iso(), rule_id),
+        )
+        con.commit()
+        return cur.rowcount > 0
+    finally:
+        con.close()
+
+
+def count_rules() -> dict:
+    """Сколько правил всего и сколько включено."""
+    con = connect()
+    try:
+        row = con.execute(
+            """
+            SELECT
+                COUNT(*)                                              AS total,
+                SUM(CASE WHEN enabled = 1 THEN 1 ELSE 0 END)          AS enabled,
+                SUM(trigger_count)                                    AS triggers
+            FROM rules
+            """
+        ).fetchone()
+        return {
+            "total": row["total"] or 0,
+            "enabled": row["enabled"] or 0,
+            "triggers": row["triggers"] or 0,
+        }
+    finally:
+        con.close()
+
+
+def list_operators() -> list[dict]:
+    """Учётные записи операторов.
+
+    Аутентификация не реализована, поэтому список, скорее всего, пуст:
+    заводить операторов негде. Раздел «Параметры» показывает это явно.
+    """
+    con = connect()
+    try:
+        return [
+            dict(r)
+            for r in con.execute(
+                "SELECT * FROM operators ORDER BY username"
+            ).fetchall()
+        ]
+    finally:
+        con.close()
+
+
+def events_by_severity(limit_secs: int = 86400) -> dict:
+    """Распределение событий по серьёзности за период.
+
+    Нужно обзору: одно число «событий за сутки» ничего не говорит
+    о том, были ли среди них критические.
+    """
+    con = connect()
+    try:
+        rows = con.execute(
+            """
+            SELECT severity, COUNT(*) AS n
+            FROM events
+            WHERE timestamp >= ?
+            GROUP BY severity
+            """,
+            (iso_minus_secs(limit_secs),),
+        ).fetchall()
+        return {r["severity"]: r["n"] for r in rows}
+    finally:
+        con.close()
+
+
+def events_recent_series(hours: int = 24) -> list[dict]:
+    """Почасовая гистограмма событий за период — для обзора.
+
+    Группировка по часу выполняется в Python, а не в SQL: функции работы
+    со временем у SQLite и PostgreSQL называются по-разному и ведут себя
+    по-разному (strftime против date_trunc), и запрос пришлось бы писать
+    дважды. Событий за сутки на стенде немного, поэтому разбор строки
+    дешевле, чем поддержка двух вариантов запроса.
+    """
+    con = connect()
+    try:
+        rows = con.execute(
+            "SELECT timestamp FROM events WHERE timestamp >= ? ORDER BY timestamp",
+            (iso_minus_secs(hours * 3600),),
+        ).fetchall()
+    finally:
+        con.close()
+
+    buckets: dict[str, int] = {}
+    for r in rows:
+        # '2026-09-15T21:42:18Z' -> '2026-09-15T21'
+        key = r["timestamp"][:13]
+        buckets[key] = buckets.get(key, 0) + 1
+
+    return [{"hour": k, "count": v} for k, v in sorted(buckets.items())]
+
+
+def commands_stats() -> dict:
+    """Итоги по командам реагирования."""
+    con = connect()
+    try:
+        row = con.execute(
+            """
+            SELECT
+                COUNT(*)                                                     AS total,
+                SUM(CASE WHEN status = 'succeeded' THEN 1 ELSE 0 END)         AS succeeded,
+                SUM(CASE WHEN status = 'failed'    THEN 1 ELSE 0 END)         AS failed,
+                SUM(CASE WHEN status = 'pending'   THEN 1 ELSE 0 END)         AS pending,
+                SUM(CASE WHEN status = 'rejected'  THEN 1 ELSE 0 END)         AS rejected,
+                SUM(CASE WHEN status = 'timed_out' THEN 1 ELSE 0 END)         AS timed_out
+            FROM response_commands
+            """
+        ).fetchone()
+        return {k: (row[k] or 0) for k in row.keys()}
+    finally:
+        con.close()
+
+
+def get_agent_by_db_id(db_id: int) -> dict | None:
+    """Узел по внутреннему идентификатору (для карточки инцидента)."""
+    con = connect()
+    try:
+        row = con.execute("SELECT * FROM agents WHERE id = ?", (db_id,)).fetchone()
+        return dict(row) if row else None
     finally:
         con.close()

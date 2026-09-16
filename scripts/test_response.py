@@ -25,11 +25,11 @@ from pathlib import Path
 
 import grpc
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "core"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import store    # noqa: E402
-from pb import alyvion_pb2 as pb           # noqa: E402
-from pb import alyvion_pb2_grpc as pb_grpc  # noqa: E402
+from alyvion import store    # noqa: E402
+from alyvion.pb import alyvion_pb2 as pb           # noqa: E402
+from alyvion.pb import alyvion_pb2_grpc as pb_grpc  # noqa: E402
 
 AGENT_ID = "resp-test-node"
 
@@ -57,7 +57,7 @@ def http_post_form(url: str, data: dict) -> tuple[int, str]:
 
 def run_agent() -> None:
     """Агент: регистрируется, ждёт команду, отвечает результатом."""
-    channel = grpc.insecure_channel("127.0.0.1:5051")
+    channel = grpc.insecure_channel("127.0.0.1:5050")
     stub = pb_grpc.AlyvionCoreStub(channel)
 
     outbox: list = []
@@ -156,7 +156,7 @@ def main() -> int:
     # данных, поэтому HTTP-запрос попадает в тот же реестр.
     print("\n[2] выдача поддерживаемой команды ping_action через панель")
     status, body = http_post_form(
-        "http://127.0.0.1:5081/response/issue",
+        "http://127.0.0.1:5080/response/issue",
         {
             "agent_id": AGENT_ID,
             "action": "ping_action",

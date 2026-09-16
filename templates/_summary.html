@@ -1,32 +1,34 @@
-{# Счётчики для бокового меню и верхней панели.
+{#
+    Счётчики в подвале бокового меню.
 
-   Один фрагмент используется в двух местах: htmx запрашивает его каждые
-   5 секунд. Значения берутся из базы одним запросом (store.agent_summary),
-   а не тремя отдельными COUNT, как в .NET-версии.
+    Обновляется фрагментом по таймеру, а не перезагрузкой страницы:
+    состояние узлов меняется само по себе, и заставлять оператора
+    нажимать F5 было бы странно.
+#}
+<div class="sidebar-status">
+    <div class="flex items-center justify-between">
+        <span class="text-muted text-sm">Узлов на связи</span>
+        <span class="text-sm fw-600 text-online">
+            {{ summary.online }} / {{ summary.total }}
+        </span>
+    </div>
 
-   Счётчик "на связи" показывается по реестру подключений в памяти —
-   это возможно именно потому, что панель и gRPC-приём живут в одном
-   процессе. В .NET-версии приходилось брать значение из базы, потому что
-   в процессе панели реестр был всегда пуст. #}
-<div class="chips">
-    <span class="chip-stat" title="Узлы, от которых приходят данные">
-        На связи: <strong>{{ online }}</strong>
-        из <strong>{{ summary.total }}</strong>
-    </span>
-    <span class="chip-stat" title="Всего событий в базе">
-        Событий: <strong>{{ summary.events_total }}</strong>
-    </span>
-    <span class="chip-stat" title="События за последний час">
-        За час: <strong>{{ summary.events_last_hour }}</strong>
-    </span>
-    {% if summary.degraded %}
-    <span class="chip-stat warn" title="Узлы, давно не выходившие на связь">
-        Нестабильно: <strong>{{ summary.degraded }}</strong>
-    </span>
-    {% endif %}
-    {% if summary.offline %}
-    <span class="chip-stat alert" title="Узлы без связи">
-        Нет связи: <strong>{{ summary.offline }}</strong>
-    </span>
+    <div class="flex items-center justify-between mt-1">
+        <span class="text-muted text-sm">Канал открыт</span>
+        <span class="text-sm fw-600">{{ online_now }}</span>
+    </div>
+
+    <div class="flex items-center justify-between mt-1">
+        <span class="text-muted text-sm">Событий за час</span>
+        <span class="text-sm fw-600">{{ summary.events_last_hour }}</span>
+    </div>
+
+    {% if summary.degraded or summary.offline %}
+    <div class="flex items-center justify-between mt-1">
+        <span class="text-muted text-sm">Проблемных</span>
+        <span class="text-sm fw-600 text-medium">
+            {{ summary.degraded + summary.offline }}
+        </span>
+    </div>
     {% endif %}
 </div>

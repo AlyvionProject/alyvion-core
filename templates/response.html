@@ -1,80 +1,147 @@
 {% extends "base.html" %}
-{% block title %}Реагирование — Alyvion{% endblock %}
+{% block title %}Команды реагирования · Alyvion{% endblock %}
 {% block heading %}Реагирование{% endblock %}
 
 {% block content %}
-<div class="panel">
-    <div class="panel-head"><h2>Выдать команду</h2></div>
-
-    {#
-        Обычная форма. Проверки выполняет сервер:
-          1. реагирование разрешено конфигурацией;
-          2. узел объявил это действие в AgentHello.capabilities.
-
-        Если канал узла открыт, команда уходит немедленно; если нет —
-        остаётся в статусе "ожидает" и уйдёт при подключении узла.
-        Отдельная служба доставки для этого не нужна: реестр подключений
-        и приём данных живут в одном процессе.
-    #}
-    <form class="form-grid" method="post" action="/response/issue">
-        <label>
-            <span>Узел</span>
-            <select class="input" name="agent_id" required>
-                {% for a in agents %}
-                <option value="{{ a.agent_id }}">
-                    {{ a.agent_id }} ({{ a.status }}, возможностей:
-                    {{ (a.capabilities.split(',')|length) if a.capabilities else 0 }})
-                </option>
-                {% endfor %}
-            </select>
-        </label>
-
-        <label>
-            <span>Действие</span>
-            <select class="input" name="action" required>
-                <option value="ping_action">Проверка канала реагирования</option>
-                <option value="collect_forensics">Сбор дополнительной информации</option>
-                <option value="block_ip">Блокировка IP-адреса</option>
-                <option value="unblock_ip">Снятие блокировки IP-адреса</option>
-                <option value="kill_process">Завершение процесса</option>
-                <option value="disable_user">Блокировка учётной записи</option>
-                <option value="enable_user">Разблокировка учётной записи</option>
-                <option value="isolate_host">Изоляция узла от сети</option>
-                <option value="release_host">Снятие изоляции узла</option>
-                <option value="quarantine_file">Карантин файла</option>
-            </select>
-        </label>
-
-        <label>
-            <span>Описание цели</span>
-            <input class="input" type="text" name="target" placeholder="например: 10.0.0.5">
-        </label>
-
-        <label>
-            <span>IP-адрес (параметр)</span>
-            <input class="input" type="text" name="param_ip" placeholder="10.0.0.5">
-        </label>
-
-        <label>
-            <span>PID (параметр)</span>
-            <input class="input" type="text" name="param_pid" placeholder="1234">
-        </label>
-
-        <label>
-            <span>Пользователь (параметр)</span>
-            <input class="input" type="text" name="param_user" placeholder="root">
-        </label>
-
-        <div class="form-actions">
-            <button class="btn btn-primary" type="submit">Выдать команду</button>
-        </div>
-    </form>
+<div class="page-header">
+    <div class="page-header-text">
+        <h1 class="page-title">Реагирование на инциденты</h1>
+        <p class="page-subtitle">
+            Выдача команд защищаемым узлам и контроль результата.
+            Команда ставится в очередь и доставляется по открытому каналу;
+            если узел не на связи — ждёт его подключения.
+        </p>
+    </div>
 </div>
 
-<div class="panel"
-     hx-get="/partial/commands"
-     hx-trigger="every 5s"
-     hx-swap="innerHTML">
-    {% include "_commands_table.html" %}
+<div class="stat-grid">
+    <div class="stat" style="--stat-accent: var(--accent)">
+        <div class="stat-head"><span class="stat-label">Всего команд</span></div>
+        <div class="stat-value">{{ commands_stats.total }}</div>
+    </div>
+    <div class="stat" style="--stat-accent: var(--st-online)">
+        <div class="stat-head"><span class="stat-label">Выполнено</span></div>
+        <div class="stat-value">{{ commands_stats.succeeded }}</div>
+    </div>
+    <div class="stat" style="--stat-accent: var(--st-degraded)">
+        <div class="stat-head"><span class="stat-label">Ожидает доставки</span></div>
+        <div class="stat-value">{{ commands_stats.pending }}</div>
+        <div class="stat-foot">узел не на связи</div>
+    </div>
+    <div class="stat" style="--stat-accent: var(--sev-critical)">
+        <div class="stat-head"><span class="stat-label">Не выполнено</span></div>
+        <div class="stat-value">
+            {{ commands_stats.failed + commands_stats.rejected + commands_stats.timed_out }}
+        </div>
+        <div class="stat-foot">
+            ошибка {{ commands_stats.failed }}
+            · отклонено {{ commands_stats.rejected }}
+            · просрочено {{ commands_stats.timed_out }}
+        </div>
+    </div>
+</div>
+
+<div class="grid grid-2-1">
+    {# ================= Список команд ================= #}
+    <section class="panel">
+        <div class="panel-header">
+            <span class="panel-title">Выданные команды</span>
+            <div class="panel-header-actions">
+                <span class="text-muted text-sm">обновляется автоматически</span>
+            </div>
+        </div>
+
+        <div id="commands-table"
+             hx-get="/partial/commands"
+             hx-trigger="every 5s"
+             hx-swap="innerHTML">
+            {% include "_commands_table.html" %}
+        </div>
+    </section>
+
+    {# ================= Форма выдачи ================= #}
+    <section class="panel">
+        <div class="panel-header">
+            <span class="panel-title">Новая команда</span>
+        </div>
+        <div class="panel-body">
+            {% if not agents %}
+                <div class="notice notice-warn">
+                    <span class="notice-icon">!</span>
+                    <div>
+                        Ни один узел не зарегистрирован, поэтому выдать команду
+                        некому. Запустите агент на защищаемой машине.
+                    </div>
+                </div>
+            {% else %}
+                <form method="post" action="/response/issue">
+                    <div class="mb-2">
+                        <label class="stat-label" for="agent_id">Узел</label>
+                        <select class="select w-100" id="agent_id" name="agent_id" required>
+                            {% for a in agents %}
+                                <option value="{{ a.agent_id }}">
+                                    {{ a.hostname or a.agent_id }}
+                                    ({{ a.status }})
+                                </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="mb-2">
+                        <label class="stat-label" for="action">Действие</label>
+                        <select class="select w-100" id="action" name="action" required>
+                            <option value="BlockIp">Блокировать IP-адрес</option>
+                            <option value="UnblockIp">Разблокировать IP-адрес</option>
+                            <option value="KillProcess">Завершить процесс</option>
+                            <option value="DisableUser">Заблокировать пользователя</option>
+                            <option value="EnableUser">Разблокировать пользователя</option>
+                            <option value="IsolateHost">Изолировать узел</option>
+                            <option value="ReleaseHost">Снять изоляцию</option>
+                            <option value="CollectForensics">Собрать данные</option>
+                            <option value="QuarantineFile">Поместить файл в карантин</option>
+                            <option value="PingAction">Проверить доступность механизма</option>
+                        </select>
+                    </div>
+
+                    <div class="mb-2">
+                        <label class="stat-label" for="target">Описание цели</label>
+                        <input class="input w-100" type="text" id="target" name="target"
+                               placeholder="например: 203.0.113.45, попытки подбора пароля">
+                    </div>
+
+                    <div class="mb-2">
+                        <label class="stat-label" for="param_ip">IP-адрес</label>
+                        <input class="input w-100" type="text" id="param_ip" name="param_ip"
+                               placeholder="для BlockIp / UnblockIp">
+                    </div>
+
+                    <div class="mb-2">
+                        <label class="stat-label" for="param_pid">Идентификатор процесса</label>
+                        <input class="input w-100" type="text" id="param_pid" name="param_pid"
+                               placeholder="для KillProcess">
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="stat-label" for="param_user">Пользователь</label>
+                        <input class="input w-100" type="text" id="param_user" name="param_user"
+                               placeholder="для DisableUser / EnableUser">
+                    </div>
+
+                    <button class="btn btn-primary w-100" type="submit">
+                        Выдать команду
+                    </button>
+                </form>
+
+                <div class="notice notice-info mt-3">
+                    <span class="notice-icon">i</span>
+                    <div>
+                        Команда выполняется только если действие объявлено
+                        в возможностях узла. Иначе Core отклонит её и запишет
+                        отказ в журнал аудита — молча ничего не произойдёт.
+                    </div>
+                </div>
+            {% endif %}
+        </div>
+    </section>
 </div>
 {% endblock %}

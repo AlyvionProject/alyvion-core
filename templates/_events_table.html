@@ -1,27 +1,62 @@
-{# Таблица событий: используется и на обзоре, и на странице «События». #}
-<table class="data">
-    <thead>
-    <tr>
-        <th>Время</th>
-        <th>Важность</th>
-        <th>Узел</th>
-        <th>Источник</th>
-        <th>Категория</th>
-        <th>Сообщение</th>
-        <th>Пользователь</th>
-    </tr>
-    </thead>
-    <tbody>
-    {% for e in events %}
-    <tr>
-        <td class="mono small">{{ e.timestamp }}</td>
-        <td><span class="sev sev-{{ e.severity }}">{{ e.severity }}</span></td>
-        <td class="small">{{ e.agent_name }}</td>
-        <td class="small">{{ e.source }}</td>
-        <td class="small">{{ e.category }}</td>
-        <td>{{ e.message }}</td>
-        <td class="small faint">{{ e.username or '—' }}</td>
-    </tr>
-    {% endfor %}
-    </tbody>
-</table>
+{#
+    Таблица событий. Один шаблон и для страницы, и для фрагмента,
+    который htmx перерисовывает по таймеру.
+#}
+<div class="table-wrap">
+    <table class="data">
+        <thead>
+            <tr>
+                <th>Время</th>
+                <th>Узел</th>
+                <th>Источник</th>
+                <th>Категория</th>
+                <th>Действие</th>
+                <th>Серьёзность</th>
+                <th>Пользователь</th>
+                <th>Адрес</th>
+                <th>Сообщение</th>
+            </tr>
+        </thead>
+        <tbody>
+        {% for e in events %}
+            <tr class="{% if e.severity == 'critical' %}row-critical{% elif e.severity == 'high' %}row-high{% elif e.severity == 'medium' %}row-medium{% endif %}">
+                <td class="cell-nowrap cell-mono text-xs">
+                    {{ e.timestamp[0:10] }}<br>{{ e.timestamp[11:19] }}
+                </td>
+                <td class="cell-strong">{{ e.agent_name }}</td>
+                <td class="cell-muted">{{ e.source }}</td>
+                <td class="cell-muted">{{ e.category }}</td>
+                <td class="cell-muted cell-mono text-xs">{{ e.action or '—' }}</td>
+                <td>
+                    <span class="badge {{ badge_class(e.severity) }}">{{ e.severity }}</span>
+                </td>
+                <td class="cell-muted">{{ e.username or '—' }}</td>
+                <td class="cell-muted cell-mono text-xs">{{ e.source_ip or '—' }}</td>
+                <td class="cell-truncate" title="{{ e.message }}">{{ e.message }}</td>
+            </tr>
+        {% else %}
+            <tr>
+                <td colspan="9">
+                    <div class="empty">
+                        <span class="empty-icon">◇</span>
+                        <span class="empty-title">Событий нет</span>
+                        <span class="empty-text">
+                            {% if search or severity or agent %}
+                                По заданным условиям ничего не найдено.
+                                Попробуйте снять фильтры.
+                            {% else %}
+                                Агент присылает события из системных журналов
+                                узла. На Linux это journald, /var/log/secure,
+                                /var/log/auth.log и auditd. На Windows сбор
+                                событий пока не реализован, поэтому узлы
+                                под Windows присылают только телеметрию
+                                и список процессов.
+                            {% endif %}
+                        </span>
+                    </div>
+                </td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>

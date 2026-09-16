@@ -1,63 +1,84 @@
-{# Таблица узлов. Фрагмент обновляется htmx каждые 5 секунд.
+{#
+    Таблица узлов. Используется и на странице «Узлы», и как фрагмент,
+    который htmx перерисовывает по таймеру. Один шаблон на оба случая —
+    иначе полная страница и обновляемый фрагмент постепенно разошлись бы.
+#}
+<div class="table-wrap">
+    <table class="data">
+        <thead>
+            <tr>
+                <th>Узел</th>
+                <th>Семейство ОС</th>
+                <th>Версия ядра</th>
+                <th>Архитектура</th>
+                <th>Адреса</th>
+                <th class="cell-right">ЦП</th>
+                <th class="cell-right">Память</th>
+                <th class="cell-right">Процессов</th>
+                <th>Состояние</th>
+                <th>Последняя связь</th>
+            </tr>
+        </thead>
+        <tbody>
+        {% for a in agents %}
+            <tr class="clickable" onclick="location.href='/agents/{{ a.agent_id }}'">
+                <td>
+                    <div class="cell-strong">{{ a.hostname or a.agent_id }}</div>
+                    <div class="text-faint text-xs">{{ a.agent_id }}</div>
+                </td>
+                <td class="cell-muted">{{ a.os_family }} {{ a.os_version }}</td>
+                <td class="cell-muted cell-mono text-xs">{{ a.kernel_version or '—' }}</td>
+                <td class="cell-muted">{{ a.architecture or '—' }}</td>
+                <td class="cell-muted cell-mono text-xs">{{ a.ip_addresses or '—' }}</td>
 
-   Обратите внимание: это ОБЫЧНЫЙ HTML, отданный с сервера. Никакой
-   клиентской отрисовки, никакого состояния на клиенте — браузер просто
-   заменяет этот фрагмент новым. #}
-{% if agents %}
-<table class="data">
-    <thead>
-    <tr>
-        <th>Узел</th>
-        <th>Тип</th>
-        <th>Состояние</th>
-        <th class="right">ЦП</th>
-        <th class="right">Память</th>
-        <th class="right">Диск</th>
-        <th class="right">Процессов</th>
-        <th>Последний контакт</th>
-        <th></th>
-    </tr>
-    </thead>
-    <tbody>
-    {% for agent in agents %}
-    <tr>
-        <td>
-            <a class="strong" href="/agents/{{ agent.agent_id }}">{{ agent.agent_id }}</a>
-            <div class="faint small">{{ agent.hostname }} · {{ agent.agent_version }}</div>
-        </td>
-        <td><span class="tag">{{ agent.os_family }}</span></td>
-        <td>
-            <span class="status status-{{ agent.status }}">
-                {{ {'online': 'на связи', 'degraded': 'нестабильно',
-                    'offline': 'нет связи', 'revoked': 'отозван'}.get(agent.status, agent.status) }}
-            </span>
-        </td>
-        <td class="right mono">{{ "%.1f"|format(agent.cpu_usage_percent) }}%</td>
-        <td class="right mono"
-            title="{{ (agent.memory_used_kb / 1024)|round(0)|int }} МБ из {{ (agent.memory_total_kb / 1024)|round(0)|int }} МБ">
-            {% if agent.memory_total_kb %}
-                {{ (100 * agent.memory_used_kb / agent.memory_total_kb)|round(0)|int }}%
-            {% else %}—{% endif %}
-        </td>
-        <td class="right mono"
-            title="{{ (agent.disk_used_kb / 1024)|round(0)|int }} МБ из {{ (agent.disk_total_kb / 1024)|round(0)|int }} МБ">
-            {% if agent.disk_total_kb %}
-                {{ (100 * agent.disk_used_kb / agent.disk_total_kb)|round(0)|int }}%
-            {% else %}—{% endif %}
-        </td>
-        <td class="right mono">{{ agent.process_count }}</td>
-        <td class="faint small">{{ agent.last_seen }}</td>
-        <td class="right"><a class="btn btn-sm" href="/agents/{{ agent.agent_id }}">Открыть</a></td>
-    </tr>
-    {% endfor %}
-    </tbody>
-</table>
-{% else %}
-<div class="empty">
-    <p class="empty-title">Агенты не зарегистрированы</p>
-    <p class="faint">
-        Запустите Rust-агент и укажите ему адрес Core — узел появится здесь
-        автоматически. Ожидаемый адрес: <code>http://127.0.0.1:5051</code>
-    </p>
+                {# Полоса заполнения показывает долю использования:
+                   число рядом читается, но сравнить узлы глазами быстрее
+                   по полосе. #}
+                <td class="cell-right">
+                    <div class="meter-row">
+                        <span class="meter-row-value cell-mono">
+                            {{ "%.0f"|format(a.cpu_usage_percent or 0) }}%
+                        </span>
+                        <span class="meter">
+                            <span class="meter-fill"
+                                  style="width: {{ [a.cpu_usage_percent or 0, 100] | min }}%"></span>
+                        </span>
+                    </div>
+                </td>
+
+                <td class="cell-right cell-mono">
+                    {% if a.memory_total_kb %}
+                        {{ "%.0f"|format((a.memory_used_kb or 0) / a.memory_total_kb * 100) }}%
+                    {% else %}
+                        —
+                    {% endif %}
+                </td>
+
+                <td class="cell-right cell-mono">{{ a.process_count }}</td>
+
+                <td>
+                    <span class="badge {{ badge_class(a.status) }}">{{ a.status }}</span>
+                </td>
+
+                <td class="cell-nowrap cell-mono text-xs">
+                    {{ a.last_seen[11:19] if a.last_seen else '—' }}
+                </td>
+            </tr>
+        {% else %}
+            <tr>
+                <td colspan="10">
+                    <div class="empty">
+                        <span class="empty-icon">◍</span>
+                        <span class="empty-title">Ни один узел не зарегистрирован</span>
+                        <span class="empty-text">
+                            Запустите агент на защищаемой машине. Он сам
+                            подключится к Core и пришлёт первый отчёт
+                            с телеметрией и списком процессов.
+                        </span>
+                    </div>
+                </td>
+            </tr>
+        {% endfor %}
+        </tbody>
+    </table>
 </div>
-{% endif %}

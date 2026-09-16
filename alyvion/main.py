@@ -1,28 +1,30 @@
 """Точка входа Core: gRPC-приём и панель оператора в ОДНОМ процессе.
 
-ЗАЧЕМ В ОДНОМ ПРОЦЕССЕ. В .NET-версии это были два приложения
+ПОЧЕМУ В ОДНОМ ПРОЦЕССЕ. В прежней .NET-версии это были два приложения
 (Alyvion.Core.EventCollector и Alyvion.Core.WebConsole), связанные через
-общую базу данных SQLite. Из этого следовали три проблемы:
+общую базу данных. Из этого следовали три проблемы:
 
   1. Реестр подключений жил в памяти процесса приёма данных, а панель —
      другой процесс, где реестр всегда пуст. Панель не могла отличить
      «узел отключён» от «канал открыт, но не в моём процессе».
-  2. Появился ResponseQueueDispatcher: фоновая служба, которая раз в
-     2 секунды опрашивала базу и доставляла команды, потому что консоль
-     не могла отправить их сама.
-  3. Два писателя в SQLite (телеметрия и действия оператора) давали
-     риск блокировок.
+  2. Появилась фоновая служба доставки: она раз в две секунды опрашивала
+     базу и отправляла команды, потому что консоль не могла сделать это
+     сама.
+  3. Два писателя в одну базу давали риск блокировок.
 
-Здесь оба сервера делят один модуль store и один реестр registry,
-поэтому всех трёх проблем просто не существует.
+Здесь оба сервера делят один модуль store и один реестр подключений,
+поэтому всех трёх проблем просто не существует: панель видит живой канал
+и отправляет команду напрямую.
 
 ЧТО ЗАПУСКАЕТСЯ:
-  * gRPC-сервер на порту 5051 — сюда подключаются агенты;
-  * uvicorn на порту 5081 — здесь панель оператора.
+  * gRPC-сервер — сюда подключаются агенты;
+  * uvicorn — здесь панель оператора.
 
-Порты соседние с .NET-версией (5050/5080), чтобы обе системы можно было
-запустить одновременно и сравнить на одном и том же агенте.
+Запуск:
+    .venv/bin/python -m alyvion
 """
+
+from __future__ import annotations
 
 import logging
 import signal
@@ -31,14 +33,13 @@ import threading
 
 import uvicorn
 
-import config
-import store
-from gateway import registry, serve
+from . import config, db, store
+from .gateway import registry, serve  # noqa: F401  (registry реэкспортируется)
 
 # ---------------------------------------------------------------------------
 #  Журналирование.
 #
-#  Один формат на весь процесс: и gRPC-приём, и панель пишут в общий журнал,
+#  Один формат на весь процесс: gRPC-приём и панель пишут в общий журнал,
 #  поэтому события видно в хронологическом порядке. В .NET-версии это были
 #  два независимых журнала в разных консолях.
 # ---------------------------------------------------------------------------
@@ -62,8 +63,8 @@ def status_monitor(stop: threading.Event) -> None:
     уведомления о разрыве: TCP-соединение может «висеть» до тайм-аута.
     Состояние определяется по времени последней активности.
 
-    Это обычный поток, а не BackgroundService с IServiceScopeFactory:
-    функция без состояния, поэтому достаточно цикла с ожиданием.
+    Это обычный поток, а не фоновая служба с областью видимости: функция
+    не хранит состояния, поэтому достаточно цикла с ожиданием.
     """
     while not stop.is_set():
         try:
@@ -82,17 +83,30 @@ def status_monitor(stop: threading.Event) -> None:
         stop.wait(config.STATUS_MONITOR_INTERVAL_SECS)
 
 
+def _describe_storage() -> str:
+    """Одной строкой описывает, где хранятся данные."""
+    if config.DB_BACKEND == "sqlite":
+        return f"SQLite, файл {config.DB_PATH}"
+
+    # Пароль в журнал не попадает.
+    safe = " ".join(
+        "password=***" if token.startswith("password=") else token
+        for token in config.DATABASE_URL.split()
+    )
+    return f"PostgreSQL, {safe}"
+
+
 def main() -> int:
     # Таблицы создаются при первом запуске. Повторный запуск безопасен:
-    # в schema.sql везде CREATE TABLE IF NOT EXISTS.
+    # в схеме везде CREATE TABLE IF NOT EXISTS.
     store.init_db()
 
-    log.info("=" * 68)
-    log.info("Alyvion Core (прототип на Python)")
-    log.info("  база данных : %s", config.DB_PATH)
-    log.info("  gRPC (агенты): порт %d", config.GRPC_PORT)
-    log.info("  панель       : http://127.0.0.1:%d", config.WEB_PORT)
-    log.info("=" * 68)
+    log.info("=" * 70)
+    log.info("Alyvion Core — распределённое средство защиты информации")
+    log.info("  хранилище    : %s", _describe_storage())
+    log.info("  gRPC (агенты): %s:%d", config.BIND_HOST, config.GRPC_PORT)
+    log.info("  панель       : http://%s:%d", config.WEB_HOST, config.WEB_PORT)
+    log.info("=" * 70)
 
     # --- gRPC-сервер в отдельном потоке ------------------------------------
     grpc_server = serve()
@@ -108,7 +122,7 @@ def main() -> int:
     #
     # Импорт web выполняется здесь, а не в начале файла: FastAPI поднимает
     # шаблонизатор и статику, и к этому моменту база должна существовать.
-    import web
+    from . import web
 
     def shutdown(signum, frame):  # noqa: ARG001
         log.info("остановка по сигналу")
@@ -121,7 +135,7 @@ def main() -> int:
     try:
         uvicorn.run(
             web.app,
-            host="127.0.0.1",
+            host=config.WEB_HOST,
             port=config.WEB_PORT,
             log_level="warning",
         )
@@ -130,6 +144,7 @@ def main() -> int:
     finally:
         stop.set()
         grpc_server.stop(grace=2)
+        db.close_pool()
         log.info("Core остановлен")
 
     return 0

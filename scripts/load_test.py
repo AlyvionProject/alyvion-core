@@ -1,4 +1,4 @@
-"""Нагрузочная проверка прототипа Core на Python.
+"""Нагрузочная проверка Core под нагрузкой.
 
 ЗАЧЕМ. Вопрос «на сколько просядет производительность на 20–50 агентах»
 нельзя решить чтением кода: у Python и .NET разная цена на поток, на
@@ -28,12 +28,12 @@ import sys
 import threading
 import time
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "core"))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 import grpc  # noqa: E402
 
-from pb import alyvion_pb2 as pb  # noqa: E402
-from pb import alyvion_pb2_grpc as pb_grpc  # noqa: E402
+from alyvion.pb import alyvion_pb2 as pb  # noqa: E402
+from alyvion.pb import alyvion_pb2_grpc as pb_grpc  # noqa: E402
 
 # Сколько процессов класть в один отчёт телеметрии — как у живого агента.
 PROCESSES_PER_REPORT = 300
@@ -54,7 +54,7 @@ def make_hello(index: int) -> pb.AgentMessage:
             architecture="x86_64",
             agent_version="0.1.0-load",
             ip_addresses=["10.0.0.%d" % (index % 250 + 1)],
-            capabilities=[pb.RESPONSE_ACTION_PING_ACTION],
+            capabilities=[pb.PING_ACTION],
             collectors=["journald"],
         )
     )
@@ -207,16 +207,16 @@ def find_core_pid() -> int:
                 cmd = fh.read().decode("utf-8", "replace")
         except OSError:
             continue
-        if "core/main.py" in cmd or ("main.py" in cmd and "alyvion-py" in cmd):
+        if "-m alyvion" in cmd or "alyvion/main.py" in cmd:
             return int(entry)
     return 0
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Нагрузочная проверка alyvion-py")
+    parser = argparse.ArgumentParser(description="Нагрузочная проверка Alyvion Core")
     parser.add_argument("--agents", type=int, default=20)
     parser.add_argument("--seconds", type=int, default=30)
-    parser.add_argument("--target", default="127.0.0.1:5051")
+    parser.add_argument("--target", default="127.0.0.1:5050")
     parser.add_argument("--interval", type=float, default=1.0,
                         help="период телеметрии; 1 с вместо 10 — чтобы ускорить проверку")
     args = parser.parse_args()

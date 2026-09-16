@@ -33,10 +33,9 @@ from typing import Iterator
 
 import grpc
 
-import config
-import store
-from pb import alyvion_pb2 as pb
-from pb import alyvion_pb2_grpc as pb_grpc
+from . import config, store
+from .pb import alyvion_pb2 as pb
+from .pb import alyvion_pb2_grpc as pb_grpc
 
 log = logging.getLogger("core.gateway")
 
@@ -381,11 +380,21 @@ def send_command(command: dict) -> tuple[bool, str]:
 def serve() -> grpc.Server:
     """Поднимает gRPC-сервер.
 
-    Порт 5051, а не 5050: так прототип и .NET-версия Core могут работать
-    одновременно, и поведение можно сравнить на одном и том же агенте.
+    ПРО РАЗМЕР ПУЛА ПОТОКОВ. Каждое подключённое соединение агента занимает
+    один поток пула НА ВСЁ ВРЕМЯ СВЯЗИ: обработчик двунаправленного потока
+    не возвращает управление, пока узел не отключится. Поэтому размер пула
+    — это буквально максимальное число узлов, которое Core способен
+    обслуживать одновременно.
+
+    При 16 потоках и 50 подключённых агентах 34 из них не получили бы
+    ни одного ответа: соединение установлено, телеметрия отправляется,
+    а сервер молчит. Проявляется это не сразу и выглядит как «часть узлов
+    не выходит на связь», то есть легко принять за проблемы сети.
+
+    Значение задаётся настройкой и по умолчанию покрывает десятки узлов.
     """
     server = grpc.server(
-        futures.ThreadPoolExecutor(max_workers=16),
+        futures.ThreadPoolExecutor(max_workers=config.GRPC_MAX_WORKERS),
         # Размер сообщений: пакет телеметрии с 300 процессами объёмный.
         options=[
             ("grpc.max_receive_message_length", 16 * 1024 * 1024),
@@ -398,8 +407,12 @@ def serve() -> grpc.Server:
     )
 
     pb_grpc.add_AlyvionCoreServicer_to_server(AlyvionCoreServicer(), server)
-    server.add_insecure_port(f"0.0.0.0:{config.GRPC_PORT}")
+    server.add_insecure_port(f"{config.BIND_HOST}:{config.GRPC_PORT}")
     server.start()
 
-    log.info("gRPC-сервер слушает порт %d", config.GRPC_PORT)
+    log.info(
+        "gRPC-сервер слушает %s:%d (потоков: %d, узлов не более %d)",
+        config.BIND_HOST, config.GRPC_PORT,
+        config.GRPC_MAX_WORKERS, config.GRPC_MAX_WORKERS,
+    )
     return server

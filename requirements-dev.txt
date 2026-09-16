@@ -1,0 +1,9 @@
+# Зависимости для проверки Alyvion Core.
+#
+# Ставятся дополнительно к requirements.txt:
+#     .venv/bin/python -m pip install -r requirements-dev.txt
+#
+# Сам Core без них работает: httpx нужен только тестам панели.
+
+# TestClient из FastAPI работает поверх httpx.
+httpx==0.28.1

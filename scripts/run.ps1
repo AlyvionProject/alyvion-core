@@ -1,6 +1,6 @@
 <#
 =============================================================================
-  Alyvion — запуск Core одной командой (Windows, PowerShell).
+  Alyvion Core — запуск одной командой (Windows, PowerShell).
 
   Запускать из каталога alyvion-core:
       .\scripts\run.ps1
@@ -8,194 +8,182 @@
   Если PowerShell запрещает запуск скриптов, выполните один раз:
       Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 
-  Core состоит из ДВУХ процессов:
-      1. Alyvion.Core.EventCollector — сервер приёма данных (порт 5050).
-      2. Alyvion.Core.WebConsole    — консоль оператора (порт 5080).
-
-  Оба процесса используют одну базу (alyvion-core\data\alyvion.db).
+  Core — ОДИН процесс: сервер приёма данных (порт 5050) и панель оператора
+  (порт 5080) делят один реестр подключений. В прежней версии на .NET это
+  были два процесса, связанные через общую базу, из-за чего панель не
+  видела живых соединений и команды приходилось отправлять фоновой службой.
 
   Использование:
-      .\scripts\run.ps1                 # Core: приём + консоль
+      .\scripts\run.ps1                 # Core на SQLite
       .\scripts\run.ps1 -WithAgent      # Core + локальный агент
-      .\scripts\run.ps1 -NoBuild        # без пересборки (быстрее)
-      .\scripts\run.ps1 -GrpcPort 5051 -WebPort 5081
+      .\scripts\run.ps1 -Postgres       # Core на PostgreSQL
+      .\scripts\run.ps1 -Install        # установить зависимости и запустить
+      .\scripts\run.ps1 -AgentOnly      # только агент (Core уже запущен)
 
-  Остановка — Ctrl+C: оба процесса завершаются согласованно.
+  Требуется Python 3.11 или новее: https://www.python.org/downloads/
+  При установке отметьте «Add Python to PATH».
 =============================================================================
 #>
 
 [CmdletBinding()]
 param(
     [switch]$WithAgent,
-    [switch]$NoBuild,
-    [int]$GrpcPort = 5050,
-    [int]$WebPort  = 5080
+    [switch]$AgentOnly,
+    [switch]$Postgres,
+    [switch]$Install
 )
 
-$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = "Stop"
 
-# Каталог Core: скрипт лежит в alyvion-core\scripts, поднимаемся на уровень выше.
 $CoreRoot    = Split-Path -Parent $PSScriptRoot
 $ProjectRoot = Split-Path -Parent $CoreRoot
 
-$LogDir  = Join-Path $CoreRoot 'logs'
-$DataDir = Join-Path $CoreRoot 'data'
+$GrpcPort = if ($env:ALYVION_GRPC_PORT) { $env:ALYVION_GRPC_PORT } else { "5050" }
+$WebPort  = if ($env:ALYVION_WEB_PORT)  { $env:ALYVION_WEB_PORT }  else { "5080" }
 
-New-Item -ItemType Directory -Force -Path $LogDir, $DataDir | Out-Null
+$env:ALYVION_GRPC_PORT = $GrpcPort
+$env:ALYVION_WEB_PORT  = $WebPort
 
-# --- Вспомогательные функции ------------------------------------------------
+if ($Postgres) {
+    $env:ALYVION_DB_BACKEND = "postgres"
+} elseif (-not $env:ALYVION_DB_BACKEND) {
+    $env:ALYVION_DB_BACKEND = "sqlite"
+}
 
-function Test-PortBusy {
-    param([int]$Port)
-    # Проверяем, слушает ли кто-нибудь порт: если да, повторный запуск
-    # не сможет занять его, и лучше сообщить об этом сразу.
+# --- Поиск Python -----------------------------------------------------------
+function Find-Python {
+    # py -3 — штатный запускатель Windows: он сам находит установленный
+    # Python и не зависит от того, попал ли он в PATH.
+    foreach ($candidate in @("py", "python", "python3")) {
+        $cmd = Get-Command $candidate -ErrorAction SilentlyContinue
+        if ($cmd) {
+            try {
+                $version = & $candidate --version 2>&1
+                if ($LASTEXITCODE -eq 0) {
+                    return @{ Exe = $candidate; Version = "$version" }
+                }
+            } catch {
+                continue
+            }
+        }
+    }
+    return $null
+}
+
+$python = Find-Python
+if (-not $python) {
+    Write-Host "Python не найден." -ForegroundColor Red
+    Write-Host ""
+    Write-Host "Установите Python 3.11 или новее:"
+    Write-Host "    https://www.python.org/downloads/"
+    Write-Host ""
+    Write-Host "При установке обязательно отметьте «Add Python to PATH»."
+    exit 1
+}
+
+Write-Host "Python: $($python.Version) ($($python.Exe))"
+
+# --- Виртуальное окружение --------------------------------------------------
+$VenvDir    = Join-Path $CoreRoot ".venv"
+$VenvPython = Join-Path $VenvDir "Scripts\python.exe"
+
+if (-not (Test-Path $VenvPython)) {
+    Write-Host "Виртуальное окружение не найдено, создаю…"
+    & $python.Exe -m venv $VenvDir
+    if (-not (Test-Path $VenvPython)) {
+        Write-Host "Не удалось создать виртуальное окружение в $VenvDir" -ForegroundColor Red
+        exit 1
+    }
+    # Окружение создано только что — зависимости в нём точно не стоят.
+    $Install = $true
+}
+
+if ($Install) {
+    Write-Host "Установка зависимостей…"
+    & $VenvPython -m pip install --quiet --upgrade pip
+    & $VenvPython -m pip install --quiet -r (Join-Path $CoreRoot "requirements.txt")
+    if ($env:ALYVION_DB_BACKEND -eq "postgres") {
+        & $VenvPython -m pip install --quiet -r (Join-Path $CoreRoot "requirements-postgres.txt")
+    }
+    Write-Host "Зависимости установлены."
+}
+
+# --- Агент ------------------------------------------------------------------
+$AgentCandidates = @(
+    (Join-Path $ProjectRoot "alyvion-agent\target\release\alyvion-agent.exe"),
+    (Join-Path $ProjectRoot "alyvion-agent\target\debug\alyvion-agent.exe"),
+    (Join-Path $ProjectRoot "alyvion-agent\dist\alyvion-agent.exe")
+)
+$AgentBin = $AgentCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+
+Write-Host "=============================================================================="
+Write-Host " Alyvion Core"
+Write-Host "   хранилище      : $($env:ALYVION_DB_BACKEND)"
+Write-Host "   приём данных   : http://0.0.0.0:$GrpcPort  (gRPC, HTTP/2)"
+Write-Host "   панель         : http://localhost:$WebPort"
+Write-Host "=============================================================================="
+
+# --- Только агент -----------------------------------------------------------
+if ($AgentOnly) {
+    if (-not $AgentBin) {
+        Write-Host "Агент не собран." -ForegroundColor Red
+        Write-Host "Соберите его:  cd alyvion-agent; .\build.ps1"
+        exit 1
+    }
+    Write-Host "Запуск агента: $AgentBin"
+    $env:ALYVION_CORE_URL = "http://127.0.0.1:$GrpcPort"
+    & $AgentBin
+    exit $LASTEXITCODE
+}
+
+# --- Проверка занятости портов ---------------------------------------------
+function Test-PortBusy([int]$Port) {
+    # Get-NetTCPConnection есть не везде (старые редакции Windows),
+    # поэтому при его отсутствии проверка просто пропускается.
+    $conn = Get-Command Get-NetTCPConnection -ErrorAction SilentlyContinue
+    if (-not $conn) { return $false }
+
     try {
-        $client = New-Object System.Net.Sockets.TcpClient
-        $client.Connect('127.0.0.1', $Port)
-        $client.Close()
-        return $true
+        $busy = Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction Stop
+        return [bool]$busy
     } catch {
         return $false
     }
 }
 
-function Assert-PortFree {
-    param([int]$Port, [string]$VarName)
-    if (Test-PortBusy -Port $Port) {
-        Write-Host "ОШИБКА: порт $Port уже занят." -ForegroundColor Red
-        Write-Host "  Другой порт:  .\scripts\run.ps1 -$VarName $($Port + 1)"
-        Write-Host "  Или остановите прежний запуск (Ctrl+C в его окне)."
-        exit 1
-    }
+if (Test-PortBusy $GrpcPort) {
+    Write-Host "Порт $GrpcPort занят (нужен для приёма данных)." -ForegroundColor Red
+    Write-Host "  Другой порт: `$env:ALYVION_GRPC_PORT=6050; .\scripts\run.ps1"
+    exit 1
+}
+if (Test-PortBusy $WebPort) {
+    Write-Host "Порт $WebPort занят (нужен для панели)." -ForegroundColor Red
+    Write-Host "  Другой порт: `$env:ALYVION_WEB_PORT=6080; .\scripts\run.ps1"
+    exit 1
 }
 
-# Храним запущенные процессы, чтобы гарантированно остановить их в finally.
-$script:Children = @()
+# --- Запуск -----------------------------------------------------------------
+$AgentProcess = $null
 
-function Stop-All {
-    foreach ($p in $script:Children) {
-        if ($p -and -not $p.HasExited) {
-            # Сначала вежливо: приложение успевает закрыть соединения
-            # и корректно освободить базу данных.
-            try { $p.Kill() } catch { }
-        }
+if ($WithAgent) {
+    if (-not $AgentBin) {
+        Write-Host "Агент не собран." -ForegroundColor Red
+        Write-Host "Соберите его:  cd alyvion-agent; .\build.ps1"
+        exit 1
     }
-    foreach ($p in $script:Children) {
-        if ($p) {
-            try { $p.WaitForExit(4000) | Out-Null } catch { }
-        }
-    }
-    Write-Host ''
-    Write-Host 'Alyvion остановлен.'
+    Write-Host "Запуск локального агента…"
+    $env:ALYVION_CORE_URL = "http://127.0.0.1:$GrpcPort"
+    $AgentProcess = Start-Process -FilePath $AgentBin -PassThru -NoNewWindow
 }
 
 try {
-    Write-Host '=============================================================='
-    Write-Host '  Alyvion — распределённая система защиты информации'
-    Write-Host '=============================================================='
-    Write-Host "  Приём данных (gRPC) : http://0.0.0.0:$GrpcPort"
-    Write-Host "  Консоль оператора   : http://localhost:$WebPort"
-    Write-Host "  Журналы             : $LogDir"
-    Write-Host "  База данных         : $DataDir\alyvion.db"
-    Write-Host '=============================================================='
-    Write-Host ''
-
-    Assert-PortFree -Port $GrpcPort -VarName 'GrpcPort'
-    Assert-PortFree -Port $WebPort  -VarName 'WebPort'
-
-    # --- Сборка -------------------------------------------------------------
-    if (-not $NoBuild) {
-        Write-Host 'Сборка Core (.NET)...'
-        $sln = Join-Path $CoreRoot 'AlyvionCore.sln'
-        & dotnet build $sln -v q --nologo
-        if ($LASTEXITCODE -ne 0) { throw 'Сборка Core завершилась с ошибкой.' }
-        Write-Host 'Сборка завершена.'
+    Push-Location $CoreRoot
+    & $VenvPython -m alyvion
+} finally {
+    Pop-Location
+    if ($AgentProcess -and -not $AgentProcess.HasExited) {
+        Write-Host ""
+        Write-Host "Остановка агента…"
+        Stop-Process -Id $AgentProcess.Id -ErrorAction SilentlyContinue
     }
-
-    $CollectorDll = Join-Path $CoreRoot 'Alyvion.Core.EventCollector\bin\Debug\net10.0\Alyvion.Core.EventCollector.dll'
-    $ConsoleDll   = Join-Path $CoreRoot 'Alyvion.Core.WebConsole\bin\Debug\net10.0\Alyvion.Core.WebConsole.dll'
-
-    foreach ($dll in @($CollectorDll, $ConsoleDll)) {
-        if (-not (Test-Path $dll)) {
-            throw "Не найдена сборка $dll`nЗапустите без -NoBuild, чтобы собрать проект."
-        }
-    }
-
-    # «Шумные» журналы отключаем: иначе SQL-запросы занимают весь вывод.
-    $env:Logging__LogLevel__Microsoft__EntityFrameworkCore__Database__Command = 'Warning'
-    $env:Logging__LogLevel__Microsoft__Hosting__Lifetime = 'Warning'
-    $env:Logging__LogLevel__Microsoft__AspNetCore = 'Warning'
-
-    # --- 1. Сервер приёма данных --------------------------------------------
-    $collectorLog = Join-Path $LogDir 'collector.log'
-    $env:ASPNETCORE_URLS  = "http://0.0.0.0:$GrpcPort"
-    $env:Alyvion__GrpcPort = "$GrpcPort"
-
-    $collector = Start-Process -FilePath 'dotnet' `
-        -ArgumentList "`"$CollectorDll`"" `
-        -WorkingDirectory (Join-Path $CoreRoot 'Alyvion.Core.EventCollector') `
-        -RedirectStandardOutput $collectorLog `
-        -RedirectStandardError  (Join-Path $LogDir 'collector.err.log') `
-        -NoNewWindow -PassThru
-    $script:Children += $collector
-
-    # Пауза: сервер приёма должен применить миграции раньше, чем это
-    # попытается сделать консоль, иначе SQLite отдаст блокировку не тому.
-    Start-Sleep -Seconds 4
-
-    # --- 2. Консоль оператора -----------------------------------------------
-    $consoleLog = Join-Path $LogDir 'console.log'
-    $env:ASPNETCORE_URLS = "http://localhost:$WebPort"
-    # Development обязателен: иначе стили и скрипт Blazor (_framework)
-    # не подключаются, и страница отдаётся без оформления.
-    $env:ASPNETCORE_ENVIRONMENT = 'Development'
-
-    $console = Start-Process -FilePath 'dotnet' `
-        -ArgumentList "`"$ConsoleDll`"" `
-        -WorkingDirectory (Join-Path $CoreRoot 'Alyvion.Core.WebConsole') `
-        -RedirectStandardOutput $consoleLog `
-        -RedirectStandardError  (Join-Path $LogDir 'console.err.log') `
-        -NoNewWindow -PassThru
-    $script:Children += $console
-
-    # --- 3. Опционально: локальный агент ------------------------------------
-    if ($WithAgent) {
-        $AgentExe = Join-Path $ProjectRoot 'alyvion-agent\target\debug\alyvion-agent.exe'
-        if (-not (Test-Path $AgentExe)) {
-            $AgentExe = Join-Path $ProjectRoot 'alyvion-agent\target\debug\alyvion-agent'
-        }
-
-        if (-not (Test-Path $AgentExe)) {
-            Write-Host 'Агент не собран. Соберите его:' -ForegroundColor Yellow
-            Write-Host "    cd $ProjectRoot\alyvion-agent; cargo build"
-            Write-Host 'Агент пропущен — Core продолжает работу.'
-        } else {
-            $env:ALYVION_CORE_URL = "http://127.0.0.1:$GrpcPort"
-            if (-not $env:RUST_LOG) { $env:RUST_LOG = 'info' }
-
-            $agentLog = Join-Path $LogDir 'agent.log'
-            $agent = Start-Process -FilePath $AgentExe `
-                -WorkingDirectory (Join-Path $ProjectRoot 'alyvion-agent') `
-                -RedirectStandardOutput $agentLog `
-                -RedirectStandardError  (Join-Path $LogDir 'agent.err.log') `
-                -NoNewWindow -PassThru
-            $script:Children += $agent
-            Write-Host "Агент запущен (журнал: $agentLog)"
-        }
-    }
-
-    Write-Host ''
-    Write-Host 'Система запущена. Для остановки нажмите Ctrl+C.'
-    Write-Host "Открыть консоль: http://localhost:$WebPort"
-    Write-Host ''
-
-    # Показываем журналы в текущем окне: без этого вывод процессов
-    # остаётся только в файлах и за работой системы не проследить.
-    $tailFiles = @($collectorLog, $consoleLog)
-    if ($WithAgent) { $tailFiles += (Join-Path $LogDir 'agent.log') }
-
-    Get-Content -Path $tailFiles -Wait -Tail 200
-}
-finally {
-    Stop-All
 }

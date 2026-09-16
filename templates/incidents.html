@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% block title %}Инциденты · Alyvion{% endblock %}
+{% block heading %}Инциденты{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div class="page-header-text">
+        <h1 class="page-title">Инциденты информационной безопасности</h1>
+        <p class="page-subtitle">
+            Инцидент объединяет группу связанных событий и хранит историю
+            работы по нему: обнаружение, принятые меры, результат.
+        </p>
+    </div>
+</div>
+
+{# ================= Честное пояснение о состоянии подсистемы ================= #}
+<div class="notice notice-warn mb-3">
+    <span class="notice-icon">!</span>
+    <div>
+        <strong>Движки корреляции и обнаружения находятся в разработке.</strong>
+        Инциденты формируются этими движками, поэтому сейчас они не создаются
+        автоматически, и риск-балл не рассчитывается. События при этом
+        принимаются и видны в разделе «События» — цепочка обрывается
+        на этапе анализа, и скрывать это было бы неправильно.
+    </div>
+</div>
+
+<div class="stat-grid">
+    <div class="stat" style="--stat-accent: var(--sev-critical)">
+        <div class="stat-head"><span class="stat-label">Активные</span></div>
+        <div class="stat-value">{{ incident_counts.active }}</div>
+        <div class="stat-foot">в работе и новые</div>
+    </div>
+    <div class="stat" style="--stat-accent: var(--st-degraded)">
+        <div class="stat-head"><span class="stat-label">Новые</span></div>
+        <div class="stat-value">{{ incident_counts.new }}</div>
+        <div class="stat-foot">ещё не взяты в работу</div>
+    </div>
+    <div class="stat" style="--stat-accent: var(--accent)">
+        <div class="stat-head"><span class="stat-label">В расследовании</span></div>
+        <div class="stat-value">{{ incident_counts.investigating }}</div>
+    </div>
+    <div class="stat" style="--stat-accent: var(--st-online)">
+        <div class="stat-head"><span class="stat-label">Закрыто</span></div>
+        <div class="stat-value">
+            {{ incident_counts.resolved + incident_counts.false_positive }}
+        </div>
+        <div class="stat-foot">
+            решено {{ incident_counts.resolved }}
+            · ложных {{ incident_counts.false_positive }}
+        </div>
+    </div>
+</div>
+
+<section class="panel">
+    <div class="panel-header">
+        <span class="panel-title">Список инцидентов</span>
+        <div class="panel-header-actions">
+            <span class="text-muted text-sm">показано {{ incidents | length }}</span>
+        </div>
+    </div>
+
+    <form class="filter-bar" method="get" action="/incidents">
+        <input class="input input-sm search-box" type="text" name="search"
+               placeholder="Поиск по номеру, заголовку, узлу…" value="{{ search }}">
+
+        <select class="select" name="status">
+            <option value="">Любое состояние</option>
+            <option value="new"            {% if status == 'new' %}selected{% endif %}>новый</option>
+            <option value="investigating"  {% if status == 'investigating' %}selected{% endif %}>в расследовании</option>
+            <option value="contained"      {% if status == 'contained' %}selected{% endif %}>локализован</option>
+            <option value="resolved"       {% if status == 'resolved' %}selected{% endif %}>решён</option>
+            <option value="false_positive" {% if status == 'false_positive' %}selected{% endif %}>ложное срабатывание</option>
+        </select>
+
+        <button class="btn btn-primary btn-sm" type="submit">Применить</button>
+        {% if search or status %}
+            <a class="btn btn-sm btn-ghost" href="/incidents">Сбросить</a>
+        {% endif %}
+    </form>
+
+    <div class="table-wrap">
+        <table class="data">
+            <thead>
+                <tr>
+                    <th>Номер</th>
+                    <th>Обнаружен</th>
+                    <th>Заголовок</th>
+                    <th>Узел</th>
+                    <th>Приоритет</th>
+                    <th class="cell-right">Риск</th>
+                    <th class="cell-right">Событий</th>
+                    <th>Состояние</th>
+                    <th>Исполнитель</th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for i in incidents %}
+                <tr class="clickable" onclick="location.href='/incidents/{{ i.id }}'">
+                    <td class="cell-mono cell-strong">{{ i.number }}</td>
+                    <td class="cell-nowrap cell-mono text-xs">
+                        {{ i.created_at[0:10] }}<br>{{ i.created_at[11:19] }}
+                    </td>
+                    <td class="cell-truncate">
+                        {{ i.title }}
+                        {% if i.is_demo %}
+                            <span class="badge badge-demo">демо</span>
+                        {% endif %}
+                    </td>
+                    <td class="cell-muted">{{ i.agent_name or '—' }}</td>
+                    <td>
+                        <span class="badge {{ badge_class(i.priority) }}">{{ i.priority }}</span>
+                    </td>
+                    <td class="cell-right cell-mono">{{ i.risk_score }}</td>
+                    <td class="cell-right cell-mono">{{ i.event_count }}</td>
+                    <td>
+                        <span class="badge {{ badge_class(i.status) }}">{{ i.status }}</span>
+                    </td>
+                    <td class="cell-muted">{{ i.assigned_to or '—' }}</td>
+                </tr>
+            {% else %}
+                <tr>
+                    <td colspan="9">
+                        <div class="empty">
+                            <span class="empty-icon">◆</span>
+                            <span class="empty-title">Инцидентов нет</span>
+                            <span class="empty-text">
+                                {% if search or status %}
+                                    По заданным условиям ничего не найдено.
+                                {% else %}
+                                    Это ожидаемо: инциденты создаёт движок
+                                    корреляции, который ещё не реализован.
+                                    События от узлов при этом принимаются
+                                    и доступны в разделе «События».
+                                {% endif %}
+                            </span>
+                        </div>
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endblock %}

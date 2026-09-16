@@ -1,0 +1,171 @@
+{% extends "base.html" %}
+{% block title %}{{ incident.number }} · Alyvion{% endblock %}
+{% block heading %}Инцидент {{ incident.number }}{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div class="page-header-text">
+        <h1 class="page-title">{{ incident.title }}</h1>
+        <p class="page-subtitle">
+            {% if incident.description %}{{ incident.description }}{% else %}
+                Описание не заполнено.
+            {% endif %}
+        </p>
+    </div>
+    <div class="page-actions">
+        <a class="btn" href="/incidents">К списку</a>
+    </div>
+</div>
+
+<div class="stat-grid">
+    <div class="stat" style="--stat-accent: var(--sev-critical)">
+        <div class="stat-head"><span class="stat-label">Риск-балл</span></div>
+        <div class="stat-value">{{ incident.risk_score }}</div>
+        <div class="stat-foot">
+            {% if incident.risk_score == 0 %}
+                не рассчитан: движок оценки риска в разработке
+            {% else %}
+                из 100
+            {% endif %}
+        </div>
+    </div>
+    <div class="stat" style="--stat-accent: var(--st-degraded)">
+        <div class="stat-head"><span class="stat-label">Приоритет</span></div>
+        <div class="stat-value text-medium">{{ incident.priority }}</div>
+    </div>
+    <div class="stat" style="--stat-accent: var(--accent)">
+        <div class="stat-head"><span class="stat-label">Состояние</span></div>
+        <div class="stat-value">
+            <span class="badge {{ badge_class(incident.status) }}">{{ incident.status }}</span>
+        </div>
+    </div>
+    <div class="stat" style="--stat-accent: var(--cyan)">
+        <div class="stat-head"><span class="stat-label">Событий объединено</span></div>
+        <div class="stat-value">{{ incident.event_count }}</div>
+    </div>
+</div>
+
+<div class="grid grid-2">
+    {# ================= Карточка сведений ================= #}
+    <section class="panel">
+        <div class="panel-header">
+            <span class="panel-title">Сведения</span>
+        </div>
+        <div class="panel-body">
+            <div class="kv">
+                <div class="kv-tight"><span class="text-muted">Номер</span>
+                    <span class="cell-mono">{{ incident.number }}</span></div>
+                <div class="kv-tight"><span class="text-muted">Обнаружен</span>
+                    <span class="cell-mono">{{ incident.created_at }}</span></div>
+                <div class="kv-tight"><span class="text-muted">Обновлён</span>
+                    <span class="cell-mono">{{ incident.updated_at }}</span></div>
+                <div class="kv-tight"><span class="text-muted">Узел</span>
+                    <span>
+                        {% if agent %}
+                            <a href="/agents/{{ agent.agent_id }}">{{ incident.agent_name }}</a>
+                        {% else %}
+                            {{ incident.agent_name or '—' }}
+                        {% endif %}
+                    </span></div>
+                <div class="kv-tight"><span class="text-muted">Правило</span>
+                    <span>{{ incident.rule_name or '—' }}</span></div>
+                <div class="kv-tight"><span class="text-muted">Техника MITRE</span>
+                    <span class="cell-mono">{{ incident.mitre_technique or '—' }}</span></div>
+                <div class="kv-tight"><span class="text-muted">Исполнитель</span>
+                    <span>{{ incident.assigned_to or 'не назначен' }}</span></div>
+                <div class="kv-tight"><span class="text-muted">Создан</span>
+                    <span>{{ 'автоматически' if incident.auto_created else 'оператором' }}</span></div>
+            </div>
+
+            {% if incident.mitre_technique %}
+            <div class="notice notice-info mt-3">
+                <span class="notice-icon">i</span>
+                <div>
+                    Техника MITRE ATT&CK указана в карточке, но сопоставление
+                    с тактиками выполняет движок корреляции — сейчас
+                    это справочное поле.
+                </div>
+            </div>
+            {% endif %}
+        </div>
+    </section>
+
+    {# ================= Лента развития ================= #}
+    <section class="panel">
+        <div class="panel-header">
+            <span class="panel-title">Ход работы</span>
+        </div>
+        <div class="panel-body">
+            {% if incident.timeline %}
+                <div class="timeline">
+                    {% for t in incident.timeline %}
+                        <div class="timeline-item">
+                            <div class="timeline-marker"></div>
+                            <div class="timeline-content">
+                                <div class="timeline-head">
+                                    <span class="cell-mono text-xs">{{ t.timestamp }}</span>
+                                    <span class="text-muted text-xs">{{ t.author }}</span>
+                                </div>
+                                <div class="timeline-message">{{ t.message }}</div>
+                            </div>
+                        </div>
+                    {% endfor %}
+                </div>
+            {% else %}
+                <div class="empty">
+                    <span class="empty-title">Записей нет</span>
+                    <span class="empty-text">
+                        Лента заполняется по мере работы над инцидентом:
+                        обнаружение, принятые меры, изменение состояния.
+                    </span>
+                </div>
+            {% endif %}
+        </div>
+    </section>
+</div>
+
+{# ================= Связанные команды ================= #}
+<section class="panel mt-3">
+    <div class="panel-header">
+        <span class="panel-title">Команды реагирования по этому узлу</span>
+        <div class="panel-header-actions">
+            <a class="btn btn-sm btn-ghost" href="/response">все команды</a>
+        </div>
+    </div>
+    <div class="table-wrap">
+        <table class="data">
+            <thead>
+                <tr>
+                    <th>Выдана</th>
+                    <th>Действие</th>
+                    <th>Цель</th>
+                    <th>Состояние</th>
+                    <th>Результат</th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for c in commands %}
+                <tr>
+                    <td class="cell-nowrap cell-mono text-xs">{{ c.issued_at[11:19] }}</td>
+                    <td class="cell-mono">{{ c.action }}</td>
+                    <td class="cell-muted cell-truncate">{{ c.target_summary }}</td>
+                    <td><span class="badge {{ badge_class(c.status) }}">{{ c.status }}</span></td>
+                    <td class="cell-muted text-sm cell-truncate">{{ c.result_message or '—' }}</td>
+                </tr>
+            {% else %}
+                <tr>
+                    <td colspan="5">
+                        <div class="empty">
+                            <span class="empty-title">Команд нет</span>
+                            <span class="empty-text">
+                                По этому узлу команды реагирования не выдавались.
+                            </span>
+                        </div>
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endblock %}

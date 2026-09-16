@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% block title %}Правила · Alyvion{% endblock %}
+{% block heading %}Правила{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div class="page-header-text">
+        <h1 class="page-title">Правила обнаружения</h1>
+        <p class="page-subtitle">
+            Правило описывает условие, при срабатывании которого движок
+            обнаружения создаёт инцидент: событие, порог, окно времени
+            и вклад в оценку риска.
+        </p>
+    </div>
+</div>
+
+<div class="notice notice-warn mb-3">
+    <span class="notice-icon">!</span>
+    <div>
+        <strong>Движок исполнения правил (Detection Engine) находится в разработке.</strong>
+        Правила можно хранить и включать, но проверять события по ним
+        пока нечем: счётчик срабатываний останется нулевым, а инциденты
+        по правилам создаваться не будут. Раздел показывает это прямо,
+        чтобы включённое правило не выглядело работающим.
+    </div>
+</div>
+
+<div class="stat-grid">
+    <div class="stat" style="--stat-accent: var(--accent)">
+        <div class="stat-head"><span class="stat-label">Всего правил</span></div>
+        <div class="stat-value">{{ rules_stats.total }}</div>
+    </div>
+    <div class="stat" style="--stat-accent: var(--st-online)">
+        <div class="stat-head"><span class="stat-label">Включено</span></div>
+        <div class="stat-value">{{ rules_stats.enabled }}</div>
+    </div>
+    <div class="stat" style="--stat-accent: var(--st-degraded)">
+        <div class="stat-head"><span class="stat-label">Срабатываний</span></div>
+        <div class="stat-value">{{ rules_stats.triggers }}</div>
+        <div class="stat-foot">движок не запущен</div>
+    </div>
+</div>
+
+<section class="panel">
+    <div class="panel-header">
+        <span class="panel-title">Список правил</span>
+        <div class="panel-header-actions">
+            <span class="text-muted text-sm">показано {{ rules | length }}</span>
+        </div>
+    </div>
+
+    <div class="table-wrap">
+        <table class="data">
+            <thead>
+                <tr>
+                    <th>Код</th>
+                    <th>Название</th>
+                    <th>Категория</th>
+                    <th>Условие</th>
+                    <th class="cell-right">Порог</th>
+                    <th>Серьёзность</th>
+                    <th class="cell-right">Риск</th>
+                    <th>MITRE</th>
+                    <th class="cell-right">Срабатываний</th>
+                    <th>Состояние</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for r in rules %}
+                <tr>
+                    <td class="cell-mono cell-strong">{{ r.code }}</td>
+                    <td>{{ r.name }}</td>
+                    <td class="cell-muted">{{ r.category }}</td>
+                    <td class="cell-muted cell-mono text-xs cell-truncate"
+                        title="{{ r.condition }}">{{ r.condition }}</td>
+                    <td class="cell-right cell-mono">
+                        {{ r.threshold }} / {{ r.window_seconds }}с
+                    </td>
+                    <td>
+                        <span class="badge {{ badge_class(r.severity) }}">{{ r.severity }}</span>
+                    </td>
+                    <td class="cell-right cell-mono">{{ r.risk_contribution }}</td>
+                    <td class="cell-muted cell-mono text-xs">{{ r.mitre_technique or '—' }}</td>
+                    <td class="cell-right cell-mono">{{ r.trigger_count }}</td>
+                    <td>
+                        {% if r.enabled %}
+                            <span class="badge badge-online">включено</span>
+                        {% else %}
+                            <span class="badge badge-offline">выключено</span>
+                        {% endif %}
+                    </td>
+                    <td class="cell-right">
+                        {# Переключение — обычная отправка формы. Состояние
+                           меняется в базе, действие попадает в журнал. #}
+                        <form method="post" action="/rules/{{ r.id }}/toggle">
+                            <input type="hidden" name="enabled"
+                                   value="{{ 0 if r.enabled else 1 }}">
+                            <button class="btn btn-sm" type="submit">
+                                {{ 'выключить' if r.enabled else 'включить' }}
+                            </button>
+                        </form>
+                    </td>
+                </tr>
+            {% else %}
+                <tr>
+                    <td colspan="11">
+                        <div class="empty">
+                            <span class="empty-icon">⚙</span>
+                            <span class="empty-title">Правил нет</span>
+                            <span class="empty-text">
+                                Правила создаёт оператор или поставляет Core.
+                                Сейчас список пуст, и это ожидаемо: движок
+                                исполнения правил ещё не реализован, поэтому
+                                поставлять нечего — срабатывать они всё равно
+                                не смогут.
+                            </span>
+                        </div>
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+{% endblock %}

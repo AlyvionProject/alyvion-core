@@ -1,55 +1,229 @@
 {% extends "base.html" %}
-{% block title %}Обзор — Alyvion{% endblock %}
+{% block title %}Обзор · Alyvion{% endblock %}
 {% block heading %}Обзор{% endblock %}
 
 {% block content %}
+<div class="page-header">
+    <div class="page-header-text">
+        <h1 class="page-title">Состояние защиты</h1>
+        <p class="page-subtitle">
+            Сводка по защищаемым узлам, событиям информационной безопасности
+            и выданным командам реагирования.
+        </p>
+    </div>
+    <div class="page-actions">
+        <a class="btn" href="/agents">Все узлы</a>
+    </div>
+</div>
+
+{# ================= Плитки ================= #}
 <div class="stat-grid">
-    <div class="stat">
-        <div class="stat-label">Всего узлов</div>
-        <div class="stat-value">{{ summary.total }}</div>
-    </div>
-    <div class="stat">
-        <div class="stat-label">На связи</div>
-        <div class="stat-value ok">{{ summary.online }}</div>
-    </div>
-    <div class="stat">
-        <div class="stat-label">Нестабильно</div>
-        <div class="stat-value warn">{{ summary.degraded }}</div>
-    </div>
-    <div class="stat">
-        <div class="stat-label">Нет связи</div>
-        <div class="stat-value alert">{{ summary.offline }}</div>
-    </div>
-    <div class="stat">
-        <div class="stat-label">Событий за час</div>
-        <div class="stat-value">{{ summary.events_last_hour }}</div>
-    </div>
-</div>
-
-<div class="panel">
-    <div class="panel-head">
-        <h2>Узлы</h2>
-        <a class="btn btn-sm" href="/agents">Все узлы</a>
-    </div>
-    {% with agents = agents %}
-        {% include "_agents_table.html" %}
-    {% endwith %}
-</div>
-
-<div class="panel">
-    <div class="panel-head">
-        <h2>Последние события</h2>
-        <a class="btn btn-sm" href="/events">Все события</a>
-    </div>
-    {% if events %}
-        {% include "_events_table.html" %}
-    {% else %}
-        <div class="empty">
-            <p class="empty-title">События не поступали</p>
-            <p class="faint">
-                События появятся здесь, когда агент пришлёт первый пакет.
-            </p>
+    <div class="stat" style="--stat-accent: var(--st-online)">
+        <div class="stat-head">
+            <span class="stat-label">Узлов под защитой</span>
         </div>
-    {% endif %}
+        <div class="stat-value">{{ summary.total }}</div>
+        <div class="stat-foot">
+            на связи {{ summary.online }}
+            {% if summary.degraded %}· нестабильных {{ summary.degraded }}{% endif %}
+            {% if summary.offline %}· не на связи {{ summary.offline }}{% endif %}
+        </div>
+    </div>
+
+    <div class="stat" style="--stat-accent: var(--sev-critical)">
+        <div class="stat-head">
+            <span class="stat-label">Активных инцидентов</span>
+        </div>
+        <div class="stat-value">{{ incident_counts.active }}</div>
+        <div class="stat-foot">
+            {% if incident_counts.critical_active %}
+                критических {{ incident_counts.critical_active }}
+            {% else %}
+                критических нет
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="stat" style="--stat-accent: var(--accent)">
+        <div class="stat-head">
+            <span class="stat-label">События за сутки</span>
+        </div>
+        {# Сумма по серьёзностям: отдельный COUNT-запрос для этой плитки
+           не нужен, данные уже получены для разбивки. #}
+        <div class="stat-value">{{ severity_counts.values() | sum }}</div>
+        <div class="stat-foot">
+            за последний час {{ summary.events_last_hour }}
+        </div>
+    </div>
+
+    <div class="stat" style="--stat-accent: var(--cyan)">
+        <div class="stat-head">
+            <span class="stat-label">Команд реагирования</span>
+        </div>
+        <div class="stat-value">{{ commands_stats.total }}</div>
+        <div class="stat-foot">
+            успешно {{ commands_stats.succeeded }}
+            {% if commands_stats.failed %}· с ошибкой {{ commands_stats.failed }}{% endif %}
+            {% if commands_stats.pending %}· ожидает {{ commands_stats.pending }}{% endif %}
+        </div>
+    </div>
 </div>
+
+{# ================= Пояснение о подсистемах в разработке ================= #}
+{% if incident_counts.total == 0 %}
+<div class="notice notice-info mb-3">
+    <span class="notice-icon">i</span>
+    <div>
+        <strong>Движки корреляции и обнаружения находятся в разработке.</strong>
+        Поэтому инциденты не создаются автоматически: события от узлов
+        принимаются, нормализуются и видны в разделе «События», однако
+        в инциденты их пока никто не объединяет, и риск-балл не считается.
+    </div>
+</div>
+{% endif %}
+
+{# ================= Две колонки: узлы и события ================= #}
+<div class="grid grid-2">
+
+    <section class="panel">
+        <div class="panel-header">
+            <span class="panel-title">Узлы</span>
+            <div class="panel-header-actions">
+                <a class="btn btn-sm btn-ghost" href="/agents">все</a>
+            </div>
+        </div>
+        <div class="table-wrap">
+            <table class="data">
+                <thead>
+                    <tr>
+                        <th>Узел</th>
+                        <th>Семейство ОС</th>
+                        <th>Состояние</th>
+                        <th class="cell-right">ЦП</th>
+                    </tr>
+                </thead>
+                <tbody>
+                {% for a in agents %}
+                    <tr class="clickable"
+                        onclick="location.href='/agents/{{ a.agent_id }}'">
+                        <td class="cell-strong">{{ a.hostname or a.agent_id }}</td>
+                        <td class="cell-muted">{{ a.os_family }}</td>
+                        <td>
+                            <span class="badge {{ badge_class(a.status) }}">{{ a.status }}</span>
+                        </td>
+                        <td class="cell-right cell-mono">
+                            {{ "%.1f"|format(a.cpu_usage_percent or 0) }}%
+                        </td>
+                    </tr>
+                {% else %}
+                    <tr>
+                        <td colspan="4">
+                            <div class="empty">
+                                <span class="empty-title">Узлы не подключены</span>
+                                <span class="empty-text">
+                                    Запустите агент на защищаемой машине — он
+                                    зарегистрируется автоматически.
+                                </span>
+                            </div>
+                        </td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="panel">
+        <div class="panel-header">
+            <span class="panel-title">Последние события</span>
+            <div class="panel-header-actions">
+                <a class="btn btn-sm btn-ghost" href="/events">все</a>
+            </div>
+        </div>
+        <div class="table-wrap">
+            <table class="data">
+                <thead>
+                    <tr>
+                        <th>Время</th>
+                        <th>Серьёзность</th>
+                        <th>Сообщение</th>
+                    </tr>
+                </thead>
+                <tbody>
+                {% for e in events %}
+                    <tr class="{% if e.severity == 'critical' %}row-critical{% elif e.severity == 'high' %}row-high{% elif e.severity == 'medium' %}row-medium{% endif %}">
+                        <td class="cell-nowrap cell-mono text-sm">
+                            {{ e.timestamp[11:19] }}
+                        </td>
+                        <td>
+                            <span class="badge {{ badge_class(e.severity) }}">{{ e.severity }}</span>
+                        </td>
+                        <td class="cell-truncate">{{ e.message }}</td>
+                    </tr>
+                {% else %}
+                    <tr>
+                        <td colspan="3">
+                            <div class="empty">
+                                <span class="empty-title">Событий нет</span>
+                                <span class="empty-text">
+                                    Здесь появятся события информационной
+                                    безопасности, полученные от узлов.
+                                </span>
+                            </div>
+                        </td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+</div>
+
+{# ================= Команды реагирования ================= #}
+<section class="panel mt-3">
+    <div class="panel-header">
+        <span class="panel-title">Последние команды реагирования</span>
+        <div class="panel-header-actions">
+            <a class="btn btn-sm btn-ghost" href="/response">все</a>
+        </div>
+    </div>
+    <div class="table-wrap">
+        <table class="data">
+            <thead>
+                <tr>
+                    <th>Выдана</th>
+                    <th>Узел</th>
+                    <th>Действие</th>
+                    <th>Цель</th>
+                    <th>Состояние</th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for c in commands %}
+                <tr>
+                    <td class="cell-nowrap cell-mono text-sm">{{ c.issued_at[11:19] }}</td>
+                    <td class="cell-strong">{{ c.agent_name }}</td>
+                    <td class="cell-mono">{{ c.action }}</td>
+                    <td class="cell-muted cell-truncate">{{ c.target_summary }}</td>
+                    <td>
+                        <span class="badge {{ badge_class(c.status) }}">{{ c.status }}</span>
+                    </td>
+                </tr>
+            {% else %}
+                <tr>
+                    <td colspan="5">
+                        <div class="empty">
+                            <span class="empty-title">Команд не выдавалось</span>
+                            <span class="empty-text">
+                                Команды реагирования выдаются в разделе
+                                «Команды».
+                            </span>
+                        </div>
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
 {% endblock %}

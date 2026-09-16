@@ -1,4 +1,4 @@
-"""Тестовый агент: проверяет прототип Core без участия Rust-агента.
+"""Тестовый агент: проверяет Core без участия Rust-агента.
 
 ЗАЧЕМ ОН НУЖЕН. Настоящий Rust-агент собирается и работает (проверено:
 полный цикл «команда -> исполнение -> результат» проходит). Но для проверки
@@ -31,15 +31,15 @@ from pathlib import Path
 import grpc
 
 # Пакет core лежит рядом со скриптом.
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "core"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from pb import alyvion_pb2 as pb           # noqa: E402
-from pb import alyvion_pb2_grpc as pb_grpc  # noqa: E402
+from alyvion.pb import alyvion_pb2 as pb           # noqa: E402
+from alyvion.pb import alyvion_pb2_grpc as pb_grpc  # noqa: E402
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--url", default="127.0.0.1:5051")
+    parser.add_argument("--url", default="127.0.0.1:5050")
     parser.add_argument("--agent-id", default="probe-node")
     parser.add_argument("--seconds", type=int, default=40)
     args = parser.parse_args()

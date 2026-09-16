@@ -1,4 +1,11 @@
-{# Базовый каркас страницы: боковое меню, верхняя панель, содержимое. #}
+{#
+    Базовый каркас панели: боковое меню, верхняя панель, содержимое.
+
+    Классы взяты из static/alvion.css без изменений. Это сделано намеренно:
+    тёмная тема оператора уже описана целиком, и повторное изобретение имён
+    означало бы либо дублирование стилей, либо расхождение оформления
+    между разделами.
+#}
 <!DOCTYPE html>
 <html lang="ru">
 <head>
@@ -8,57 +15,110 @@
 
     {# Локальная копия htmx: панель работает без интернета. #}
     <script src="/static/htmx.min.js"></script>
-    <link rel="stylesheet" href="/static/style.css">
+
+    <link rel="stylesheet" href="/static/alvion.css">
+    <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 </head>
 <body>
-<div class="layout">
+<div class="app-shell">
 
-    <aside class="sidebar">
+    {# ================= Боковое меню ================= #}
+    <aside class="app-sidebar">
         <div class="brand">
-            <span class="brand-name">ALYVION</span>
-            <span class="brand-sub">консоль оператора</span>
+            <span class="brand-mark">
+                {# Щит — тот же знак, что и в favicon. #}
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
+                     stroke="currentColor" stroke-width="2"
+                     stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                </svg>
+            </span>
+            <span class="brand-text">
+                <span class="brand-name">ALYVION</span>
+                <span class="brand-sub">консоль оператора</span>
+            </span>
         </div>
 
-        <nav>
-            <div class="nav-section">Мониторинг</div>
-            <a class="nav-item" href="/">Обзор</a>
-            <a class="nav-item" href="/agents">Агенты</a>
-            <a class="nav-item" href="/events">События</a>
+        <nav class="nav-section">Мониторинг</nav>
+        <div class="nav-list">
+            <a class="nav-item {% if active == 'overview' %}active{% endif %}" href="/">
+                <span class="nav-label">Обзор</span>
+            </a>
+            <a class="nav-item {% if active == 'agents' %}active{% endif %}" href="/agents">
+                <span class="nav-label">Узлы</span>
+                {% if summary.total %}
+                    <span class="nav-count">{{ summary.total }}</span>
+                {% endif %}
+            </a>
+            <a class="nav-item {% if active == 'events' %}active{% endif %}" href="/events">
+                <span class="nav-label">События</span>
+                {% if summary.events_last_hour %}
+                    <span class="nav-count">{{ summary.events_last_hour }}</span>
+                {% endif %}
+            </a>
+            <a class="nav-item {% if active == 'incidents' %}active{% endif %}" href="/incidents">
+                <span class="nav-label">Инциденты</span>
+                {% if incident_counts.active %}
+                    <span class="nav-count alert">{{ incident_counts.active }}</span>
+                {% endif %}
+            </a>
+        </div>
 
-            <div class="nav-section">Система</div>
-            <a class="nav-item" href="/response">Реагирование</a>
-            <a class="nav-item" href="/audit">Журнал аудита</a>
-        </nav>
+        <nav class="nav-section">Реагирование</nav>
+        <div class="nav-list">
+            <a class="nav-item {% if active == 'response' %}active{% endif %}" href="/response">
+                <span class="nav-label">Команды</span>
+            </a>
+            <a class="nav-item {% if active == 'rules' %}active{% endif %}" href="/rules">
+                <span class="nav-label">Правила</span>
+            </a>
+        </div>
+
+        <nav class="nav-section">Система</nav>
+        <div class="nav-list">
+            <a class="nav-item {% if active == 'audit' %}active{% endif %}" href="/audit">
+                <span class="nav-label">Журнал аудита</span>
+            </a>
+            <a class="nav-item {% if active == 'settings' %}active{% endif %}" href="/settings">
+                <span class="nav-label">Параметры</span>
+            </a>
+        </div>
 
         <div class="sidebar-footer">
-            {# Счётчики подгружаются из базы и обновляются сами. #}
+            {# Счётчики пересчитываются из базы по таймеру, без перезагрузки. #}
             <div hx-get="/partial/summary"
                  hx-trigger="load, every 5s"
                  hx-swap="innerHTML">
-                <span class="faint">загрузка…</span>
+                <div class="sidebar-status">
+                    <span class="text-muted text-sm">загрузка…</span>
+                </div>
             </div>
         </div>
     </aside>
 
-    <main class="content">
-        <header class="topbar">
+    {# ================= Основная область ================= #}
+    <main class="app-main">
+        <header class="app-topbar">
             <div class="topbar-title">
-                <span class="topbar-eyebrow">Alyvion Core · прототип на Python</span>
+                <span class="topbar-eyebrow">Alyvion Core · {{ app_version }}</span>
                 <span class="topbar-heading">{% block heading %}{% endblock %}</span>
             </div>
+
             <div class="topbar-spacer"></div>
+
             <div class="topbar-meta">
-                {#
-                    Здесь счётчики НЕ дублируются: верхняя панель показывает
-                    только время. Раньше в .NET-версии TopBar опрашивал базу
-                    раз в секунду ради двух чисел — это лишняя нагрузка.
-                    Время обновляется на клиенте, без обращения к серверу.
-                #}
+                <span class="topbar-chip">
+                    узлов на связи: <strong>{{ online_now }}</strong>
+                </span>
                 <span class="topbar-clock" id="clock">—</span>
+                <div class="operator-badge">
+                    <span class="operator-avatar">О</span>
+                    <span class="operator-name">Оператор</span>
+                </div>
             </div>
         </header>
 
-        <div class="page">
+        <div class="app-content">
             {% block content %}{% endblock %}
         </div>
     </main>
@@ -67,14 +127,18 @@
 <script>
     // Часы обновляются в браузере, без запросов к серверу.
     //
-    // В .NET-версии TopBar запрашивал базу раз в секунду только чтобы
-    // обновить время и два счётчика. Здесь сервер не участвует вовсе.
+    // В прежней .NET-версии верхняя панель опрашивала базу раз в секунду
+    // только чтобы обновить время и пару счётчиков. Здесь время считает
+    // сам браузер, а счётчики приходят готовым фрагментом по таймеру.
     function tick() {
         const now = new Date();
         const p = (n) => String(n).padStart(2, '0');
-        document.getElementById('clock').textContent =
-            `${p(now.getDate())}.${p(now.getMonth() + 1)}.${now.getFullYear()} ` +
-            `${p(now.getHours())}:${p(now.getMinutes())}:${p(now.getSeconds())}`;
+        const el = document.getElementById('clock');
+        if (el) {
+            el.textContent =
+                `${p(now.getDate())}.${p(now.getMonth() + 1)}.${now.getFullYear()} ` +
+                `${p(now.getHours())}:${p(now.getMinutes())}:${p(now.getSeconds())}`;
+        }
     }
     tick();
     setInterval(tick, 1000);

@@ -1,0 +1,223 @@
+{% extends "base.html" %}
+{% block title %}Параметры · Alyvion{% endblock %}
+{% block heading %}Параметры{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div class="page-header-text">
+        <h1 class="page-title">Параметры Core</h1>
+        <p class="page-subtitle">
+            Действующие настройки процесса и состояние подсистем.
+            Значения задаются переменными окружения при запуске
+            и не изменяются из интерфейса.
+        </p>
+    </div>
+</div>
+
+{# ================= Готовность подсистем ================= #}
+<section class="panel mb-3">
+    <div class="panel-header">
+        <span class="panel-title">Подсистемы Core</span>
+    </div>
+    <div class="table-wrap">
+        <table class="data">
+            <thead>
+                <tr>
+                    <th>Подсистема</th>
+                    <th>Назначение</th>
+                    <th>Состояние</th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for c in components %}
+                <tr>
+                    <td class="cell-strong">{{ c.name }}</td>
+                    <td class="cell-muted">{{ c.description }}</td>
+                    <td>
+                        {% if c.ready %}
+                            <span class="badge badge-online">готово</span>
+                        {% else %}
+                            <span class="badge badge-degraded">в разработке</span>
+                        {% endif %}
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+
+<div class="grid grid-2">
+    {# ================= Хранилище ================= #}
+    <section class="panel">
+        <div class="panel-header">
+            <span class="panel-title">Хранилище данных</span>
+            <div class="panel-header-actions">
+                <span class="badge badge-info">{{ storage.backend }}</span>
+            </div>
+        </div>
+        <div class="panel-body">
+            <div class="kv">
+                <div class="kv-tight">
+                    <span class="text-muted">Расположение</span>
+                    <span class="cell-mono text-sm">{{ storage.location }}</span>
+                </div>
+                <div class="kv-tight">
+                    <span class="text-muted">Примечание</span>
+                    <span class="text-sm">{{ storage.note }}</span>
+                </div>
+            </div>
+
+            <div class="notice notice-info mt-3">
+                <span class="notice-icon">i</span>
+                <div>
+                    Движок выбирается переменной окружения
+                    <span class="cell-mono">ALYVION_DB_BACKEND</span>:
+                    <span class="cell-mono">sqlite</span> или
+                    <span class="cell-mono">postgres</span>.
+                    Схема базы одна и та же, различия диалектов переводит
+                    слой доступа к данным.
+                </div>
+            </div>
+        </div>
+    </section>
+
+    {# ================= Сеть и интервалы ================= #}
+    <section class="panel">
+        <div class="panel-header">
+            <span class="panel-title">Протокол взаимодействия</span>
+        </div>
+        <div class="panel-body">
+            <div class="kv">
+                <div class="kv-tight">
+                    <span class="text-muted">gRPC (агенты)</span>
+                    <span class="cell-mono">порт {{ ports.grpc }}</span>
+                </div>
+                <div class="kv-tight">
+                    <span class="text-muted">Панель оператора</span>
+                    <span class="cell-mono">порт {{ ports.web }}</span>
+                </div>
+                <div class="kv-tight">
+                    <span class="text-muted">Контракт</span>
+                    <span class="cell-mono text-sm">external/alyvion-shared/proto/alyvion.proto</span>
+                </div>
+            </div>
+
+            <div class="kv mt-3">
+                <div class="kv-tight">
+                    <span class="text-muted">Телеметрия</span>
+                    <span class="cell-mono">каждые {{ intervals.telemetry }} с</span>
+                </div>
+                <div class="kv-tight">
+                    <span class="text-muted">Heartbeat</span>
+                    <span class="cell-mono">каждые {{ intervals.heartbeat }} с</span>
+                </div>
+                <div class="kv-tight">
+                    <span class="text-muted">Нестабильный узел</span>
+                    <span class="cell-mono">после {{ intervals.degraded }} с молчания</span>
+                </div>
+                <div class="kv-tight">
+                    <span class="text-muted">Узел не на связи</span>
+                    <span class="cell-mono">после {{ intervals.offline }} с молчания</span>
+                </div>
+            </div>
+        </div>
+    </section>
+</div>
+
+<div class="grid grid-2 mt-3">
+    {# ================= Ограничения ================= #}
+    <section class="panel">
+        <div class="panel-header">
+            <span class="panel-title">Ограничения</span>
+        </div>
+        <div class="panel-body">
+            <div class="kv">
+                <div class="kv-tight">
+                    <span class="text-muted">Процессов на узел</span>
+                    <span class="cell-mono">{{ limits.processes }}</span>
+                </div>
+                <div class="kv-tight">
+                    <span class="text-muted">Событий в пакете</span>
+                    <span class="cell-mono">{{ limits.events_batch }}</span>
+                </div>
+                <div class="kv-tight">
+                    <span class="text-muted">Ожидание команды</span>
+                    <span class="cell-mono">{{ limits.command_ttl }} с</span>
+                </div>
+                <div class="kv-tight">
+                    <span class="text-muted">Потоков gRPC</span>
+                    <span class="cell-mono">{{ limits.workers }}</span>
+                </div>
+            </div>
+
+            <div class="notice notice-warn mt-3">
+                <span class="notice-icon">!</span>
+                <div>
+                    Число потоков gRPC — это предел одновременных подключений
+                    агентов: каждое соединение занимает поток на всё время
+                    связи. При значении меньше числа узлов часть из них
+                    останется без ответов.
+                </div>
+            </div>
+        </div>
+    </section>
+
+    {# ================= Операторы ================= #}
+    <section class="panel">
+        <div class="panel-header">
+            <span class="panel-title">Учётные записи операторов</span>
+            <div class="panel-header-actions">
+                <span class="text-muted text-sm">{{ operators | length }}</span>
+            </div>
+        </div>
+
+        {% if operators %}
+            <div class="table-wrap">
+                <table class="data">
+                    <thead>
+                        <tr>
+                            <th>Логин</th>
+                            <th>Имя</th>
+                            <th>Роль</th>
+                            <th>Состояние</th>
+                            <th>Последний вход</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                    {% for o in operators %}
+                        <tr>
+                            <td class="cell-mono cell-strong">{{ o.username }}</td>
+                            <td>{{ o.display_name }}</td>
+                            <td class="cell-muted">{{ o.role }}</td>
+                            <td>
+                                <span class="badge {{ 'badge-online' if o.enabled else 'badge-offline' }}">
+                                    {{ 'включена' if o.enabled else 'выключена' }}
+                                </span>
+                            </td>
+                            <td class="cell-muted cell-mono text-xs">
+                                {{ o.last_login_at or 'не входил' }}
+                            </td>
+                        </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <div class="panel-body">
+                <div class="empty">
+                    <span class="empty-icon">◉</span>
+                    <span class="empty-title">Операторы не заведены</span>
+                    <span class="empty-text">
+                        Вход в систему с проверкой учётных данных пока
+                        не реализован, поэтому и заводить операторов негде.
+                        Панель открывается без аутентификации — при
+                        развёртывании это ограничивается настройкой
+                        прослушиваемого адреса.
+                    </span>
+                </div>
+            </div>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}

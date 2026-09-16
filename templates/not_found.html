@@ -1,13 +1,18 @@
 {% extends "base.html" %}
-{% block title %}Не найдено — Alyvion{% endblock %}
+{% block title %}Не найдено · Alyvion{% endblock %}
 {% block heading %}Не найдено{% endblock %}
 
 {% block content %}
-<div class="empty">
-    <p class="empty-title">{{ what }} не найден</p>
-    <p class="faint">
-        Возможно, узел ещё не регистрировался или был удалён из базы.
+<div class="error-page">
+    <div class="error-code">404</div>
+    <h1 class="error-title">{{ what }} не найдена</h1>
+    <p class="error-text">
+        Запрошенный объект отсутствует в базе. Возможно, он был удалён,
+        либо ссылка указана неверно.
     </p>
-    <p><a class="btn" href="/">Вернуться на обзор</a></p>
+    <div class="page-actions mt-3">
+        <a class="btn btn-primary" href="/">На обзор</a>
+        <a class="btn" href="/agents">К узлам</a>
+    </div>
 </div>
 {% endblock %}
