@@ -1,0 +1,27 @@
+{# Таблица событий: используется и на обзоре, и на странице «События». #}
+<table class="data">
+    <thead>
+    <tr>
+        <th>Время</th>
+        <th>Важность</th>
+        <th>Узел</th>
+        <th>Источник</th>
+        <th>Категория</th>
+        <th>Сообщение</th>
+        <th>Пользователь</th>
+    </tr>
+    </thead>
+    <tbody>
+    {% for e in events %}
+    <tr>
+        <td class="mono small">{{ e.timestamp }}</td>
+        <td><span class="sev sev-{{ e.severity }}">{{ e.severity }}</span></td>
+        <td class="small">{{ e.agent_name }}</td>
+        <td class="small">{{ e.source }}</td>
+        <td class="small">{{ e.category }}</td>
+        <td>{{ e.message }}</td>
+        <td class="small faint">{{ e.username or '—' }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+</table>

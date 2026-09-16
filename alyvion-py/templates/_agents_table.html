@@ -1,0 +1,63 @@
+{# Таблица узлов. Фрагмент обновляется htmx каждые 5 секунд.
+
+   Обратите внимание: это ОБЫЧНЫЙ HTML, отданный с сервера. Никакой
+   клиентской отрисовки, никакого состояния на клиенте — браузер просто
+   заменяет этот фрагмент новым. #}
+{% if agents %}
+<table class="data">
+    <thead>
+    <tr>
+        <th>Узел</th>
+        <th>Тип</th>
+        <th>Состояние</th>
+        <th class="right">ЦП</th>
+        <th class="right">Память</th>
+        <th class="right">Диск</th>
+        <th class="right">Процессов</th>
+        <th>Последний контакт</th>
+        <th></th>
+    </tr>
+    </thead>
+    <tbody>
+    {% for agent in agents %}
+    <tr>
+        <td>
+            <a class="strong" href="/agents/{{ agent.agent_id }}">{{ agent.agent_id }}</a>
+            <div class="faint small">{{ agent.hostname }} · {{ agent.agent_version }}</div>
+        </td>
+        <td><span class="tag">{{ agent.os_family }}</span></td>
+        <td>
+            <span class="status status-{{ agent.status }}">
+                {{ {'online': 'на связи', 'degraded': 'нестабильно',
+                    'offline': 'нет связи', 'revoked': 'отозван'}.get(agent.status, agent.status) }}
+            </span>
+        </td>
+        <td class="right mono">{{ "%.1f"|format(agent.cpu_usage_percent) }}%</td>
+        <td class="right mono"
+            title="{{ (agent.memory_used_kb / 1024)|round(0)|int }} МБ из {{ (agent.memory_total_kb / 1024)|round(0)|int }} МБ">
+            {% if agent.memory_total_kb %}
+                {{ (100 * agent.memory_used_kb / agent.memory_total_kb)|round(0)|int }}%
+            {% else %}—{% endif %}
+        </td>
+        <td class="right mono"
+            title="{{ (agent.disk_used_kb / 1024)|round(0)|int }} МБ из {{ (agent.disk_total_kb / 1024)|round(0)|int }} МБ">
+            {% if agent.disk_total_kb %}
+                {{ (100 * agent.disk_used_kb / agent.disk_total_kb)|round(0)|int }}%
+            {% else %}—{% endif %}
+        </td>
+        <td class="right mono">{{ agent.process_count }}</td>
+        <td class="faint small">{{ agent.last_seen }}</td>
+        <td class="right"><a class="btn btn-sm" href="/agents/{{ agent.agent_id }}">Открыть</a></td>
+    </tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<div class="empty">
+    <p class="empty-title">Агенты не зарегистрированы</p>
+    <p class="faint">
+        Запустите Rust-агент и укажите ему адрес Core — узел появится здесь
+        автоматически. Ожидаемый адрес: <code>http://127.0.0.1:5051</code>
+    </p>
+</div>
+{% endif %}

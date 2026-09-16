@@ -1,0 +1,41 @@
+{# Таблица команд реагирования. Обновляется htmx каждые 5 секунд. #}
+<div class="panel-head">
+    <h2>Команды</h2>
+</div>
+{% if commands %}
+<table class="data">
+    <thead>
+    <tr>
+        <th>Выдана</th>
+        <th>Узел</th>
+        <th>Действие</th>
+        <th>Цель</th>
+        <th>Статус</th>
+        <th>Результат</th>
+    </tr>
+    </thead>
+    <tbody>
+    {% for c in commands %}
+    <tr>
+        <td class="mono small">{{ c.issued_at }}</td>
+        <td class="small">{{ c.agent_name }}</td>
+        <td class="strong">{{ c.action }}</td>
+        <td class="small">{{ c.target_summary }}</td>
+        <td>
+            <span class="status status-{{ c.status }}">
+                {{ {'pending': 'ожидает', 'sent': 'отправлена',
+                    'succeeded': 'выполнена', 'failed': 'ошибка',
+                    'rejected': 'отклонена', 'timed_out': 'тайм-аут'}.get(c.status, c.status) }}
+            </span>
+        </td>
+        <td class="small">{{ c.result_message or '—' }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<div class="empty">
+    <p class="empty-title">Команд не выдавалось</p>
+    <p class="faint">Выданные команды и их результаты появятся здесь.</p>
+</div>
+{% endif %}

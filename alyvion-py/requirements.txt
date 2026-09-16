@@ -1,0 +1,18 @@
+# Зависимости прототипа Alyvion Core на Python.
+#
+# Установка:
+#     python -m venv .venv
+#     .venv\Scripts\python.exe -m pip install -r requirements.txt
+
+# gRPC: транспорт до агентов. Версия синхронного API (не grpc.aio) выбрана
+# намеренно — см. пояснение в core/gateway.py.
+grpcio==1.84.0
+
+# Компилятор proto -> Python. Нужен только для scripts/gen_proto.py.
+grpcio-tools==1.84.0
+
+# Панель оператора: HTTP-сервер и шаблоны.
+fastapi==0.141.1
+uvicorn[standard]==0.53.0
+jinja2==3.1.6
+python-multipart==0.0.32

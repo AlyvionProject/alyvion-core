@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Агенты — Alyvion{% endblock %}
+{% block heading %}Агенты{% endblock %}
+
+{% block content %}
+{#
+    Ключевой момент всего прототипа — вот эти три атрибута:
+
+        hx-get="/partial/agents"      что запросить
+        hx-trigger="every 5s"         когда
+        hx-swap="outerHTML"           чем заменить
+
+    Это и есть «живое обновление». В Blazor Server за то же самое
+    отвечали: circuit-соединение, LivePageBase с PeriodicTimer,
+    StateHasChanged, InvokeAsync и понимание времён жизни scoped-сервисов.
+#}
+{#
+    Живое обновление таблицы.
+
+        hx-get="/partial/agents"   что запросить
+        hx-trigger="every 5s"      когда
+        hx-swap="innerHTML"        чем заменить СОДЕРЖИМОЕ этого div
+
+    ПОЧЕМУ innerHTML, А НЕ outerHTML. При outerHTML ответ сервера заменяет
+    сам div вместе с его hx-атрибутами, и следующее обновление уже не
+    сработает — атрибутов-то больше нет. При innerHTML div остаётся на месте,
+    меняется только его содержимое, и обновление продолжается бесконечно.
+#}
+<div hx-get="/partial/agents" hx-trigger="every 5s" hx-swap="innerHTML">
+    {% include "_agents_table.html" %}
+</div>
+{% endblock %}

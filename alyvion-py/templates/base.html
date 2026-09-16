@@ -1,0 +1,83 @@
+{# Базовый каркас страницы: боковое меню, верхняя панель, содержимое. #}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}Alyvion{% endblock %}</title>
+
+    {# Локальная копия htmx: панель работает без интернета. #}
+    <script src="/static/htmx.min.js"></script>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="layout">
+
+    <aside class="sidebar">
+        <div class="brand">
+            <span class="brand-name">ALYVION</span>
+            <span class="brand-sub">консоль оператора</span>
+        </div>
+
+        <nav>
+            <div class="nav-section">Мониторинг</div>
+            <a class="nav-item" href="/">Обзор</a>
+            <a class="nav-item" href="/agents">Агенты</a>
+            <a class="nav-item" href="/events">События</a>
+
+            <div class="nav-section">Система</div>
+            <a class="nav-item" href="/response">Реагирование</a>
+            <a class="nav-item" href="/audit">Журнал аудита</a>
+        </nav>
+
+        <div class="sidebar-footer">
+            {# Счётчики подгружаются из базы и обновляются сами. #}
+            <div hx-get="/partial/summary"
+                 hx-trigger="load, every 5s"
+                 hx-swap="innerHTML">
+                <span class="faint">загрузка…</span>
+            </div>
+        </div>
+    </aside>
+
+    <main class="content">
+        <header class="topbar">
+            <div class="topbar-title">
+                <span class="topbar-eyebrow">Alyvion Core · прототип на Python</span>
+                <span class="topbar-heading">{% block heading %}{% endblock %}</span>
+            </div>
+            <div class="topbar-spacer"></div>
+            <div class="topbar-meta">
+                {#
+                    Здесь счётчики НЕ дублируются: верхняя панель показывает
+                    только время. Раньше в .NET-версии TopBar опрашивал базу
+                    раз в секунду ради двух чисел — это лишняя нагрузка.
+                    Время обновляется на клиенте, без обращения к серверу.
+                #}
+                <span class="topbar-clock" id="clock">—</span>
+            </div>
+        </header>
+
+        <div class="page">
+            {% block content %}{% endblock %}
+        </div>
+    </main>
+</div>
+
+<script>
+    // Часы обновляются в браузере, без запросов к серверу.
+    //
+    // В .NET-версии TopBar запрашивал базу раз в секунду только чтобы
+    // обновить время и два счётчика. Здесь сервер не участвует вовсе.
+    function tick() {
+        const now = new Date();
+        const p = (n) => String(n).padStart(2, '0');
+        document.getElementById('clock').textContent =
+            `${p(now.getDate())}.${p(now.getMonth() + 1)}.${now.getFullYear()} ` +
+            `${p(now.getHours())}:${p(now.getMinutes())}:${p(now.getSeconds())}`;
+    }
+    tick();
+    setInterval(tick, 1000);
+</script>
+</body>
+</html>

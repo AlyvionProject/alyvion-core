@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block title %}Не найдено — Alyvion{% endblock %}
+{% block heading %}Не найдено{% endblock %}
+
+{% block content %}
+<div class="empty">
+    <p class="empty-title">{{ what }} не найден</p>
+    <p class="faint">
+        Возможно, узел ещё не регистрировался или был удалён из базы.
+    </p>
+    <p><a class="btn" href="/">Вернуться на обзор</a></p>
+</div>
+{% endblock %}

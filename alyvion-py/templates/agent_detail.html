@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% block title %}{{ agent.agent_id }} — Alyvion{% endblock %}
+{% block heading %}Узел {{ agent.agent_id }}{% endblock %}
+
+{% block content %}
+<div class="panel">
+    <div class="panel-head">
+        <h2>Сведения об узле</h2>
+        <span class="status status-{{ agent.status }}">
+            {{ {'online': 'на связи', 'degraded': 'нестабильно',
+                'offline': 'нет связи'}.get(agent.status, agent.status) }}
+        </span>
+    </div>
+
+    <table class="kv">
+        <tr><td>Имя хоста</td><td>{{ agent.hostname or '—' }}</td></tr>
+        <tr><td>Операционная система</td><td>{{ agent.os_version or '—' }} ({{ agent.os_family }})</td></tr>
+        <tr><td>Ядро</td><td>{{ agent.kernel_version or '—' }}</td></tr>
+        <tr><td>Архитектура</td><td>{{ agent.architecture or '—' }}</td></tr>
+        <tr><td>Версия агента</td><td>{{ agent.agent_version or '—' }}</td></tr>
+        <tr><td>Адреса</td><td>{{ agent.ip_addresses or '—' }}</td></tr>
+        <tr><td>Источники событий</td><td>{{ agent.collectors or '—' }}</td></tr>
+        <tr>
+            <td>Возможности реагирования</td>
+            <td>
+                {% if agent.capabilities %}
+                    {% for c in agent.capabilities.split(',') %}
+                        <span class="tag">{{ c }}</span>
+                    {% endfor %}
+                {% else %}
+                    <span class="faint">не заявлены</span>
+                {% endif %}
+            </td>
+        </tr>
+        <tr><td>Первый контакт</td><td class="mono small">{{ agent.first_seen }}</td></tr>
+        <tr><td>Последний контакт</td><td class="mono small">{{ agent.last_seen }}</td></tr>
+        <tr><td>Время работы</td><td>{{ (agent.uptime_secs // 3600) }} ч {{ ((agent.uptime_secs % 3600) // 60) }} мин</td></tr>
+    </table>
+
+    {#
+        Признак «на связи» берётся из реестра подключений В ПАМЯТИ.
+
+        Это возможно только потому, что панель и gRPC-сервер — один процесс.
+        В .NET-версии панель была отдельным процессом, видела пустой реестр
+        и была вынуждена судить о связи по времени последнего контакта в базе.
+    #}
+    <p class="faint small">
+        Канал реагирования:
+        {% if online %}
+            <span class="status status-online">открыт</span>
+        {% else %}
+            <span class="status status-offline">закрыт</span>
+        {% endif %}
+    </p>
+</div>
+
+<div class="panel">
+    <div class="panel-head"><h2>Ресурсы</h2></div>
+    <table class="kv">
+        <tr><td>Загрузка ЦП</td><td>{{ "%.1f"|format(agent.cpu_usage_percent) }}% (ядер: {{ agent.cpu_cores }})</td></tr>
+        <tr><td>Средняя нагрузка</td>
+            <td>{{ "%.2f"|format(agent.load_avg_1) }} / {{ "%.2f"|format(agent.load_avg_5) }} / {{ "%.2f"|format(agent.load_avg_15) }}</td></tr>
+        <tr><td>Память</td><td>{{ (agent.memory_used_kb / 1024)|round(0)|int }} МБ из {{ (agent.memory_total_kb / 1024)|round(0)|int }} МБ</td></tr>
+        <tr><td>Подкачка</td><td>{{ (agent.swap_used_kb / 1024)|round(0)|int }} МБ из {{ (agent.swap_total_kb / 1024)|round(0)|int }} МБ</td></tr>
+        <tr><td>Диск</td><td>{{ (agent.disk_used_kb / 1024)|round(0)|int }} МБ из {{ (agent.disk_total_kb / 1024)|round(0)|int }} МБ</td></tr>
+        <tr><td>Сеть</td><td>принято {{ (agent.net_rx_kb / 1024)|round(0)|int }} МБ, передано {{ (agent.net_tx_kb / 1024)|round(0)|int }} МБ</td></tr>
+        <tr><td>Процессов</td><td>{{ agent.process_count }}</td></tr>
+    </table>
+</div>
+
+<div class="panel">
+    <div class="panel-head">
+        <h2>Процессы (топ по нагрузке)</h2>
+    </div>
+    {% if processes %}
+    <table class="data">
+        <thead>
+        <tr>
+            <th class="right">PID</th>
+            <th>Имя</th>
+            <th>Пользователь</th>
+            <th class="right">ЦП</th>
+            <th class="right">Память</th>
+            <th>Командная строка</th>
+        </tr>
+        </thead>
+        <tbody>
+        {% for p in processes %}
+        <tr>
+            <td class="right mono">{{ p.pid }}</td>
+            <td class="strong">{{ p.name }}</td>
+            <td class="small faint">{{ p.username or '—' }}</td>
+            <td class="right mono">{{ "%.1f"|format(p.cpu_usage) }}%</td>
+            <td class="right mono">{{ (p.memory_kb / 1024)|round(0)|int }} МБ</td>
+            <td class="small mono ellipsis" title="{{ p.command_line }}">{{ p.command_line }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <div class="empty">
+        <p class="empty-title">Данных о процессах нет</p>
+        <p class="faint">Снимок появится после первого отчёта телеметрии.</p>
+    </div>
+    {% endif %}
+</div>
+
+<div class="panel">
+    <div class="panel-head"><h2>Последние события узла</h2></div>
+    {% if events %}
+        {% with events = events %}
+            {% include "_events_table.html" %}
+        {% endwith %}
+    {% else %}
+        <div class="empty">
+            <p class="empty-title">События не поступали</p>
+        </div>
+    {% endif %}
+</div>
+{% endblock %}

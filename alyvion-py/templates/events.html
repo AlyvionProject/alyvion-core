@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}События — Alyvion{% endblock %}
+{% block heading %}События{% endblock %}
+
+{% block content %}
+{#
+    Форма фильтров — ОБЫЧНАЯ HTML-форма с методом GET.
+
+    Отдельный API для фильтрации не нужен: браузер сам добавит параметры
+    в адресную строку, сервер отфильтрует и вернёт страницу. Никакого
+    состояния на клиенте, никакой синхронизации с сервером.
+
+    В .NET-версии фильтрация выполнялась в памяти после загрузки всех
+    событий и повторялась каждые 5 секунд по таймеру. Здесь поиск уходит
+    в SQL и выполняется только по запросу оператора.
+#}
+<form class="filter-bar" method="get" action="/events">
+    <input class="input" type="text" name="search" placeholder="Поиск по сообщению, пользователю, адресу…"
+           value="{{ search }}">
+
+    <select class="input" name="severity">
+        <option value="">Все важности</option>
+        {% for s in ['critical', 'high', 'medium', 'low', 'info'] %}
+        <option value="{{ s }}" {% if severity == s %}selected{% endif %}>{{ s }}</option>
+        {% endfor %}
+    </select>
+
+    <input class="input" type="text" name="agent" placeholder="Узел" value="{{ agent }}">
+
+    <button class="btn" type="submit">Найти</button>
+    <a class="btn btn-ghost" href="/events">Сбросить</a>
+</form>
+
+<div class="panel">
+    <div class="panel-head">
+        <h2>Найдено: {{ events|length }}</h2>
+    </div>
+    {% if events %}
+        {% include "_events_table.html" %}
+    {% else %}
+        <div class="empty">
+            <p class="empty-title">Ничего не найдено</p>
+            <p class="faint">Измените условия поиска или сбросьте фильтры.</p>
+        </div>
+    {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Журнал аудита — Alyvion{% endblock %}
+{% block heading %}Журнал аудита{% endblock %}
+
+{% block content %}
+<div class="panel">
+    <div class="panel-head">
+        <h2>Последние записи</h2>
+        <span class="faint small">
+            Аудит пишется в одной транзакции с изменением состояния
+        </span>
+    </div>
+
+    {% if entries %}
+    <table class="data">
+        <thead>
+        <tr>
+            <th>Время</th>
+            <th>Категория</th>
+            <th>Действие</th>
+            <th>Автор</th>
+            <th>Объект</th>
+            <th>Сообщение</th>
+        </tr>
+        </thead>
+        <tbody>
+        {% for e in entries %}
+        <tr>
+            <td class="mono small">{{ e.timestamp }}</td>
+            <td class="small">{{ e.category }}</td>
+            <td class="strong small">{{ e.action }}</td>
+            <td class="small">{{ e.actor }}</td>
+            <td class="small mono">{{ e.target or '—' }}</td>
+            <td>{{ e.message }}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <div class="empty">
+        <p class="empty-title">Журнал пуст</p>
+        <p class="faint">
+            Записи появятся при регистрации узлов, выдаче команд
+            и изменении состояния связи.
+        </p>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

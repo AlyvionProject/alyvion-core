@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Обзор — Alyvion{% endblock %}
+{% block heading %}Обзор{% endblock %}
+
+{% block content %}
+<div class="stat-grid">
+    <div class="stat">
+        <div class="stat-label">Всего узлов</div>
+        <div class="stat-value">{{ summary.total }}</div>
+    </div>
+    <div class="stat">
+        <div class="stat-label">На связи</div>
+        <div class="stat-value ok">{{ summary.online }}</div>
+    </div>
+    <div class="stat">
+        <div class="stat-label">Нестабильно</div>
+        <div class="stat-value warn">{{ summary.degraded }}</div>
+    </div>
+    <div class="stat">
+        <div class="stat-label">Нет связи</div>
+        <div class="stat-value alert">{{ summary.offline }}</div>
+    </div>
+    <div class="stat">
+        <div class="stat-label">Событий за час</div>
+        <div class="stat-value">{{ summary.events_last_hour }}</div>
+    </div>
+</div>
+
+<div class="panel">
+    <div class="panel-head">
+        <h2>Узлы</h2>
+        <a class="btn btn-sm" href="/agents">Все узлы</a>
+    </div>
+    {% with agents = agents %}
+        {% include "_agents_table.html" %}
+    {% endwith %}
+</div>
+
+<div class="panel">
+    <div class="panel-head">
+        <h2>Последние события</h2>
+        <a class="btn btn-sm" href="/events">Все события</a>
+    </div>
+    {% if events %}
+        {% include "_events_table.html" %}
+    {% else %}
+        <div class="empty">
+            <p class="empty-title">События не поступали</p>
+            <p class="faint">
+                События появятся здесь, когда агент пришлёт первый пакет.
+            </p>
+        </div>
+    {% endif %}
+</div>
+{% endblock %}
