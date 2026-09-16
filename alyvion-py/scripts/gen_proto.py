@@ -24,17 +24,43 @@ import subprocess
 import sys
 from pathlib import Path
 
-# Корень пакета alyvion-py и общий proto-файл в корне репозитория.
+# Корень пакета alyvion-py (alyvion-core/alyvion-py) и корень репозитория
+# alyvion-core.
 BASE_DIR = Path(__file__).resolve().parent.parent
-REPO_ROOT = BASE_DIR.parent
-PROTO_DIR = REPO_ROOT / "proto"
+CORE_DIR = BASE_DIR.parent
+
+# Контракт лежит в ОТДЕЛЬНОМ репозитории alyvion-shared, который подключён
+# к alyvion-core git-сабмодулем. Путь ОДИН и строго фиксирован.
+#
+# Почему путь ровно один, без поиска альтернатив. Смысл сабмодуля в том, что
+# контракт берётся с ЗАКРЕПЛЁННОГО коммита — одного и того же для Core,
+# агента и этого прототипа. Любой запасной путь это ломает: если рядом
+# окажется рабочая копия alyvion-shared на другой ревизии, стабы молча
+# сгенерируются из НЕзакреплённого контракта, и рассинхрон проявится не при
+# генерации, а обрывом потока на живом узле. Именно так уже произошло:
+# стабы были собраны из старой версии контракта, где в ServerAcknowledgement
+# поля идут в другом порядке, — и настоящий агент рвал соединение.
+#
+# Если файла нет — это значит, что сабмодуль не склонирован, и чинится это
+# одной командой, а не подстановкой другого файла.
+PROTO_DIR = CORE_DIR / "external" / "alyvion-shared" / "proto"
 PROTO_FILE = PROTO_DIR / "alyvion.proto"
 OUT_DIR = BASE_DIR / "core" / "pb"
 
 
 def main() -> int:
     if not PROTO_FILE.exists():
-        print(f"не найден proto-файл: {PROTO_FILE}", file=sys.stderr)
+        print(
+            f"не найден контракт: {PROTO_FILE}\n"
+            "Он лежит в репозитории alyvion-shared, подключённом сабмодулем.\n"
+            "Скорее всего сабмодуль не склонирован. Выполните в корне репозитория:\n"
+            "\n    python RUN_THIS.py\n"
+            "\n"
+            "Он склонирует сабмодуль и поставит нужную ревизию контракта.\n"
+            "Эквивалент вручную (ставит коммит ИЗ ИНДЕКСА репозитория):\n"
+            "\n    git submodule update --init --recursive",
+            file=sys.stderr,
+        )
         return 1
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)

@@ -18,7 +18,7 @@
 ALYVION_CORE_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export ALYVION_CORE_ROOT
 
-# Каталог всего проекта (alyvion-core + alyvion-agent + proto).
+# Каталог всего проекта (alyvion-core + alyvion-agent + alyvion-shared).
 ALYVION_PROJECT_ROOT="$(cd "$ALYVION_CORE_ROOT/.." && pwd)"
 export ALYVION_PROJECT_ROOT
 
@@ -31,9 +31,21 @@ if [ -d "$ALYVION_PROJECT_ROOT/.toolchain/cargo" ]; then
     export CARGO_HOME="$ALYVION_PROJECT_ROOT/.toolchain/cargo"
 fi
 
-# Сборка Rust-агента офлайн: в кэше уже лежат нужные крейты,
-# а сеть до crates.io в этой среде нестабильна.
-export CARGO_NET_OFFLINE="${CARGO_NET_OFFLINE:-true}"
+# Офлайн-режим cargo. По умолчанию ВЫКЛЮЧЕН, и это осознанно.
+#
+# Раньше здесь стояло `CARGO_NET_OFFLINE=true` по умолчанию. На стенде с
+# готовым кэшем это работало, но на любой другой машине давало нерабочую
+# сборку: cargo не мог скачать отсутствующие крейты, а сообщение говорило
+# о неудачной загрузке, а не о запрете сети — причину было не видно.
+#
+# Офлайн-режим не ускоряет сборку: cargo и так берёт уже скачанное из кэша
+# и не перекачивает повторно. Включайте его только при сборке без сети:
+#     ALYVION_OFFLINE=1 source scripts/env.sh
+if [ "${ALYVION_OFFLINE:-0}" = "1" ]; then
+    export CARGO_NET_OFFLINE=true
+else
+    export CARGO_NET_OFFLINE=false
+fi
 
 # --- NuGet ------------------------------------------------------------------
 if [ -d "$ALYVION_PROJECT_ROOT/.toolchain/nuget" ]; then
