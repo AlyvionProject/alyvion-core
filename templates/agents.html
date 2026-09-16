@@ -48,7 +48,7 @@
 
     <div id="agents-table"
          hx-get="/partial/agents"
-         hx-trigger="every 5s"
+         hx-trigger="load, every 3s"
          hx-swap="innerHTML">
         {% include "_agents_table.html" %}
     </div>

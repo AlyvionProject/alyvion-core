@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -86,6 +87,16 @@ templates.env.globals["badge_class"] = badge_class
 templates.env.globals["action_label"] = lambda name: store.ACTION_LABELS.get(name, name or "—")
 
 
+def now_clock() -> str:
+    """Текущее время в виде ЧЧ:ММ:СС для отметки «данные обновлены».
+
+    ЗАЧЕМ. При автообновлении фрагмента оператору нужно видеть, что данные
+    действительно свежие. Без отметки непонятно, обновилась страница или
+    на ней по-прежнему старый снимок: числа выглядят одинаково.
+    """
+    return datetime.now().strftime("%H:%M:%S")
+
+
 def _base_context(request: Request, active: str) -> dict:
     """Данные, нужные каркасу страницы (меню и счётчики)."""
     return {
@@ -123,13 +134,41 @@ def page_overview(request: Request):
         request,
         "overview.html",
         "overview",
-        events=store.list_events(limit=8),
-        agents=store.list_agents(limit=8),
-        commands=store.list_commands(limit=5),
-        severity_counts=store.events_by_severity(limit_secs=86400),
-        commands_stats=store.commands_stats(),
-        rules_stats=store.count_rules(),
-        series=store.events_recent_series(hours=24),
+        **_overview_data(),
+    )
+
+
+def _overview_data() -> dict:
+    """Данные обзора — общие для страницы и её динамического фрагмента.
+
+    Вынесено отдельной функцией: страница и её фрагмент обязаны показывать
+    одно и то же, а два независимых набора запросов рано или поздно
+    разошлись бы — например, при добавлении плитки забыли бы про фрагмент.
+    """
+    return {
+        "events": store.list_events(limit=8),
+        "agents": store.list_agents(limit=8),
+        "commands": store.list_commands(limit=5),
+        "severity_counts": store.events_by_severity(limit_secs=86400),
+        "commands_stats": store.commands_stats(),
+        "rules_stats": store.count_rules(),
+        "series": store.events_recent_series(hours=24),
+    }
+
+
+@app.get("/partial/overview", response_class=HTMLResponse)
+def partial_overview(request: Request):
+    """Динамическая часть обзора для автообновления через htmx.
+
+    Контекст тот же, что у страницы обзора: базовые данные каркаса
+    (summary, incident_counts, online_now) плюс собственные запросы.
+    Без incident_counts шаблон падал бы с UndefinedError — это и выявила
+    проверка страниц.
+    """
+    context = _base_context(request, "overview")
+    context.update(_overview_data())
+    return templates.TemplateResponse(
+        request=request, name="_overview_live.html", context=context
     )
 
 
@@ -167,6 +206,45 @@ def page_agent_detail(request: Request, agent_id: str):
         # видно, открыт ли канал ПРЯМО СЕЙЧАС, а не только «когда-то
         # выходил на связь».
         connected=gateway.registry.find(agent_id) is not None,
+        now=now_clock(),
+    )
+
+
+@app.get("/partial/agent/{agent_id}", response_class=HTMLResponse)
+def partial_agent(request: Request, agent_id: str):
+    """Динамическая часть карточки узла: ресурсы, сведения, процессы.
+
+    Отдельный маршрут нужен потому, что эти данные меняются постоянно.
+    Через htmx обновляется только этот фрагмент: страница целиком
+    не перерисовывается, поэтому прокрутка и выделение текста
+    не сбрасываются.
+    """
+    agent = store.get_agent(agent_id)
+    if agent is None:
+        # Узел мог быть удалён, пока страница была открыта. Отвечаем
+        # разметкой, а не ошибкой: htmx подставит её вместо содержимого,
+        # и оператор увидит причину, а не пустое место.
+        return HTMLResponse(
+            '<div class="notice notice-warn mt-3">'
+            '<span class="notice-icon">!</span>'
+            "<div><strong>Узел больше не зарегистрирован.</strong> "
+            "Он был удалён из реестра, пока страница оставалась открытой. "
+            '<a href="/agents">Вернуться к списку узлов</a>.</div>'
+            "</div>"
+        )
+
+    return templates.TemplateResponse(
+        request=request,
+        name="_agent_live.html",
+        context={
+            "agent": agent,
+            "processes": store.list_processes(agent_id, limit=50),
+            "events": [
+                e for e in store.list_events(limit=300)
+                if e["agent_name"] == agent_id
+            ][:10],
+            "now": now_clock(),
+        },
     )
 
 

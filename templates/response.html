@@ -70,7 +70,7 @@
 
         <div id="commands-table"
              hx-get="/partial/commands"
-             hx-trigger="every 5s"
+             hx-trigger="load, every 3s"
              hx-swap="innerHTML">
             {% include "_commands_table.html" %}
         </div>

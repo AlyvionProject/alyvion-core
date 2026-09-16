@@ -1,0 +1,222 @@
+{# Динамическая часть карточки узла: ресурсы, счётчики и снимок процессов.
+   Обновляется по таймеру через htmx, поэтому вынесена отдельным файлом.
+
+   Почему отдельным фрагментом, а не всей страницей: перерисовка всей
+   страницы сбрасывала бы положение прокрутки и выделение текста, а при
+   открытой форме реагирования — ещё и введённые значения. Здесь
+   заменяются только те области, где данные действительно меняются. #}
+
+{# ================= Ресурсы ================= #}
+<div class="stat-grid">
+    <div class="stat" style="--stat-accent: var(--accent)">
+        <div class="stat-head"><span class="stat-label">Процессор</span></div>
+        <div class="stat-value">{{ "%.1f"|format(agent.cpu_usage_percent or 0) }}%</div>
+        <div class="stat-foot">
+            ядер: {{ agent.cpu_cores or '—' }}
+            {% if agent.load_avg_1 %}· LA {{ "%.2f"|format(agent.load_avg_1) }}{% endif %}
+        </div>
+    </div>
+
+    <div class="stat" style="--stat-accent: var(--cyan)">
+        <div class="stat-head"><span class="stat-label">Память</span></div>
+        <div class="stat-value">
+            {% if agent.memory_total_kb %}
+                {{ "%.0f"|format((agent.memory_used_kb or 0) / agent.memory_total_kb * 100) }}%
+            {% else %}—{% endif %}
+        </div>
+        <div class="stat-foot">
+            {{ "%.1f"|format((agent.memory_used_kb or 0) / 1048576) }} ГБ
+            из {{ "%.1f"|format((agent.memory_total_kb or 0) / 1048576) }} ГБ
+        </div>
+    </div>
+
+    <div class="stat" style="--stat-accent: var(--violet)">
+        <div class="stat-head"><span class="stat-label">Диск</span></div>
+        <div class="stat-value">
+            {% if agent.disk_total_kb %}
+                {{ "%.0f"|format((agent.disk_used_kb or 0) / agent.disk_total_kb * 100) }}%
+            {% else %}—{% endif %}
+        </div>
+        <div class="stat-foot">
+            {{ "%.1f"|format((agent.disk_used_kb or 0) / 1048576) }} ГБ
+            из {{ "%.1f"|format((agent.disk_total_kb or 0) / 1048576) }} ГБ
+        </div>
+    </div>
+
+    <div class="stat" style="--stat-accent: var(--st-online)">
+        <div class="stat-head"><span class="stat-label">Время работы</span></div>
+        <div class="stat-value">
+            {{ "%.1f"|format((agent.uptime_secs or 0) / 3600) }} ч
+        </div>
+        <div class="stat-foot">
+            процессов: {{ agent.process_count }}
+        </div>
+    </div>
+</div>
+
+{# Отметка времени внизу: по ней видно, что данные действительно свежие,
+   а не остались с момента открытия страницы. #}
+<div class="text-muted text-xs mt-1 mb-3">
+    Последняя телеметрия: {{ agent.last_telemetry_at or 'ещё не поступала' }}
+    · обновлено {{ now }}
+</div>
+
+<div class="grid grid-2">
+    {# ================= Сведения об узле ================= #}
+    <section class="panel">
+        <div class="panel-header">
+            <span class="panel-title">Сведения</span>
+        </div>
+        <div class="panel-body">
+            <div class="kv">
+                <div class="kv-tight"><span class="text-muted">Идентификатор</span>
+                    <span class="cell-mono text-sm">{{ agent.agent_id }}</span></div>
+                <div class="kv-tight"><span class="text-muted">Версия агента</span>
+                    <span class="cell-mono">{{ agent.agent_version or '—' }}</span></div>
+                <div class="kv-tight"><span class="text-muted">Адреса</span>
+                    <span class="cell-mono text-sm">{{ agent.ip_addresses or '—' }}</span></div>
+                <div class="kv-tight"><span class="text-muted">Первое появление</span>
+                    <span class="cell-mono text-sm">{{ agent.first_seen }}</span></div>
+                <div class="kv-tight"><span class="text-muted">Последняя связь</span>
+                    <span class="cell-mono text-sm">{{ agent.last_seen }}</span></div>
+                <div class="kv-tight"><span class="text-muted">Состояние</span>
+                    <span><span class="badge {{ badge_class(agent.status) }}">{{ agent.status }}</span></span></div>
+                <div class="kv-tight"><span class="text-muted">Сеть (принято)</span>
+                    <span class="cell-mono">{{ agent.net_rx_kb or 0 }} КБ</span></div>
+                <div class="kv-tight"><span class="text-muted">Сеть (отдано)</span>
+                    <span class="cell-mono">{{ agent.net_tx_kb or 0 }} КБ</span></div>
+            </div>
+
+            <div class="mt-3">
+                <span class="stat-label">Сборщики событий</span>
+                <div class="chip-list mt-1">
+                    {% for c in (agent.collectors or '').split(',') %}
+                        {% if c.strip() %}
+                            <span class="chip">{{ c.strip() }}</span>
+                        {% endif %}
+                    {% else %}
+                        <span class="text-muted text-sm">не объявлены</span>
+                    {% endfor %}
+                </div>
+            </div>
+
+            <div class="mt-3">
+                <span class="stat-label">Доступные действия реагирования</span>
+                <div class="chip-list mt-1">
+                    {% for c in (agent.capabilities or '').split(',') %}
+                        {% if c.strip() %}
+                            <span class="chip">{{ action_label(c.strip()) }}</span>
+                        {% endif %}
+                    {% endfor %}
+                </div>
+                {% if not agent.capabilities %}
+                    <span class="text-muted text-sm">
+                        Узел не объявил ни одного действия — команды
+                        реагирования ему выдать нельзя.
+                    </span>
+                {% endif %}
+            </div>
+        </div>
+    </section>
+
+    {# ================= Последние события ================= #}
+    <section class="panel">
+        <div class="panel-header">
+            <span class="panel-title">Последние события узла</span>
+        </div>
+        <div class="table-wrap">
+            <table class="data">
+                <thead>
+                    <tr>
+                        <th>Время</th>
+                        <th>Серьёзность</th>
+                        <th>Сообщение</th>
+                    </tr>
+                </thead>
+                <tbody>
+                {% for e in events %}
+                    <tr>
+                        <td class="cell-nowrap cell-mono text-xs">{{ e.timestamp[11:19] }}</td>
+                        <td><span class="badge {{ badge_class(e.severity) }}">{{ e.severity }}</span></td>
+                        <td class="cell-truncate" title="{{ e.message }}">{{ e.message }}</td>
+                    </tr>
+                {% else %}
+                    <tr>
+                        <td colspan="3">
+                            <div class="empty">
+                                <span class="empty-title">Событий нет</span>
+                                <span class="empty-text">
+                                    Узел не присылал событий информационной
+                                    безопасности. На Windows их сбор
+                                    не реализован — узел присылает только
+                                    телеметрию и процессы.
+                                </span>
+                            </div>
+                        </td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </section>
+</div>
+
+{# ================= Процессы ================= #}
+<section class="panel mt-3">
+    <div class="panel-header">
+        <span class="panel-title">Процессы</span>
+        <div class="panel-header-actions">
+            <span class="text-muted text-sm">
+                последний снимок: {{ processes | length }}
+            </span>
+        </div>
+    </div>
+    <div class="table-wrap">
+        <table class="data">
+            <thead>
+                <tr>
+                    <th class="cell-right">PID</th>
+                    <th class="cell-right">PPID</th>
+                    <th>Имя</th>
+                    <th>Пользователь</th>
+                    <th class="cell-right">ЦП</th>
+                    <th class="cell-right">Память</th>
+                    <th>Состояние</th>
+                    <th>Командная строка</th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for p in processes %}
+                <tr>
+                    <td class="cell-right cell-mono cell-strong">{{ p.pid }}</td>
+                    <td class="cell-right cell-mono text-muted">{{ p.ppid }}</td>
+                    <td class="cell-strong">{{ p.name }}</td>
+                    <td class="cell-muted">{{ p.username or '—' }}</td>
+                    <td class="cell-right cell-mono">
+                        {{ "%.1f"|format(p.cpu_usage or 0) }}%
+                    </td>
+                    <td class="cell-right cell-mono">
+                        {{ "%.1f"|format((p.memory_kb or 0) / 1024) }} МБ
+                    </td>
+                    <td class="cell-muted">{{ p.status or '—' }}</td>
+                    <td class="cell-muted cell-mono text-xs cell-truncate"
+                        title="{{ p.command_line }}">{{ p.command_line or '—' }}</td>
+                </tr>
+            {% else %}
+                <tr>
+                    <td colspan="8">
+                        <div class="empty">
+                            <span class="empty-title">Снимок процессов пуст</span>
+                            <span class="empty-text">
+                                Агент присылает список процессов вместе
+                                с телеметрией. Если узла давно не было
+                                на связи, снимок может отсутствовать.
+                            </span>
+                        </div>
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>

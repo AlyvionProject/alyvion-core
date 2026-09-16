@@ -75,7 +75,7 @@
     <div id="events-table"
          {% if not (search or severity or agent) %}
          hx-get="/partial/events"
-         hx-trigger="every 10s"
+         hx-trigger="load, every 3s"
          hx-swap="innerHTML"
          {% endif %}>
         {% include "_events_table.html" %}
