@@ -1,4 +1,4 @@
-# Зависимости Alyvion Core.
+﻿# Зависимости Alyvion Core.
 #
 # Установка:
 #     python -m venv .venv
