@@ -550,7 +550,21 @@ code, kbd, .mono {
     gap: 1.25rem;
 }
 
-.grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.25rem;
+    align-items: stretch;
+}
+
+.grid-2 > .panel {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+.grid > .panel + .panel {
+    margin-top: 0;
+}
 .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 
