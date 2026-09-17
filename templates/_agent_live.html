@@ -1,99 +1,134 @@
-{# Динамическая часть карточки узла: ресурсы, счётчики и снимок процессов.
-   Обновляется по таймеру через htmx, поэтому вынесена отдельным файлом.
+{# =============================================================
+   _agent_live.html — динамическая часть карточки узла.
+   Обновляется через htmx. Здесь только те области, которые
+   реально меняются: ресурсы, сведения, события, процессы.
+   ============================================================= #}
 
-   Почему отдельным фрагментом, а не всей страницей: перерисовка всей
-   страницы сбрасывала бы положение прокрутки и выделение текста, а при
-   открытой форме реагирования — ещё и введённые значения. Здесь
-   заменяются только те области, где данные действительно меняются. #}
+{# ---------- вычисляемые значения ---------- #}
+{% set cpu   = agent.cpu_usage_percent or 0 %}
+{% set mem_p = (agent.memory_used_kb or 0) / agent.memory_total_kb * 100
+               if agent.memory_total_kb else 0 %}
+{% set dsk_p = (agent.disk_used_kb or 0) / agent.disk_total_kb * 100
+               if agent.disk_total_kb else 0 %}
+
+{% macro tone(p) -%}
+    {%- if p >= 90 -%}bad{%- elif p >= 75 -%}warn{%- else -%}ok{%- endif -%}
+{%- endmacro %}
+
+{% macro stat(label, value, foot, accent, percent=None) %}
+    <div class="stat" style="--stat-accent: var(--{{ accent }})">
+        <div class="stat-head">
+            <span class="stat-label">{{ label }}</span>
+        </div>
+        <div class="stat-value">{{ value }}</div>
+        {% if percent is not none %}
+            <div class="stat-bar">
+                <div class="stat-bar-fill tone-{{ tone(percent) }}"
+                     style="width: {{ [percent, 100] | min | round(1) }}%"></div>
+            </div>
+        {% endif %}
+        <div class="stat-foot">{{ foot }}</div>
+    </div>
+{% endmacro %}
 
 {# ================= Ресурсы ================= #}
 <div class="stat-grid">
-    <div class="stat" style="--stat-accent: var(--accent)">
-        <div class="stat-head"><span class="stat-label">Процессор</span></div>
-        <div class="stat-value">{{ "%.1f"|format(agent.cpu_usage_percent or 0) }}%</div>
-        <div class="stat-foot">
-            ядер: {{ agent.cpu_cores or '—' }}
-            {% if agent.load_avg_1 %}· LA {{ "%.2f"|format(agent.load_avg_1) }}{% endif %}
-        </div>
-    </div>
+    {{ stat(
+        "Процессор",
+        "%.1f%%"|format(cpu),
+        "ядер: %s%s"|format(
+            agent.cpu_cores or '—',
+            (" · LA " ~ "%.2f"|format(agent.load_avg_1)) if agent.load_avg_1 else ""
+        ),
+        "accent", cpu
+    ) }}
 
-    <div class="stat" style="--stat-accent: var(--cyan)">
-        <div class="stat-head"><span class="stat-label">Память</span></div>
-        <div class="stat-value">
-            {% if agent.memory_total_kb %}
-                {{ "%.0f"|format((agent.memory_used_kb or 0) / agent.memory_total_kb * 100) }}%
-            {% else %}—{% endif %}
-        </div>
-        <div class="stat-foot">
-            {{ "%.1f"|format((agent.memory_used_kb or 0) / 1048576) }} ГБ
-            из {{ "%.1f"|format((agent.memory_total_kb or 0) / 1048576) }} ГБ
-        </div>
-    </div>
+    {{ stat(
+        "Память",
+        ("%.0f%%"|format(mem_p)) if agent.memory_total_kb else "—",
+        "%.1f ГБ из %.1f ГБ"|format(
+            (agent.memory_used_kb or 0) / 1048576,
+            (agent.memory_total_kb or 0) / 1048576
+        ),
+        "cyan", mem_p if agent.memory_total_kb else None
+    ) }}
 
-    <div class="stat" style="--stat-accent: var(--violet)">
-        <div class="stat-head"><span class="stat-label">Диск</span></div>
-        <div class="stat-value">
-            {% if agent.disk_total_kb %}
-                {{ "%.0f"|format((agent.disk_used_kb or 0) / agent.disk_total_kb * 100) }}%
-            {% else %}—{% endif %}
-        </div>
-        <div class="stat-foot">
-            {{ "%.1f"|format((agent.disk_used_kb or 0) / 1048576) }} ГБ
-            из {{ "%.1f"|format((agent.disk_total_kb or 0) / 1048576) }} ГБ
-        </div>
-    </div>
+    {{ stat(
+        "Диск",
+        ("%.0f%%"|format(dsk_p)) if agent.disk_total_kb else "—",
+        "%.1f ГБ из %.1f ГБ"|format(
+            (agent.disk_used_kb or 0) / 1048576,
+            (agent.disk_total_kb or 0) / 1048576
+        ),
+        "violet", dsk_p if agent.disk_total_kb else None
+    ) }}
 
-    <div class="stat" style="--stat-accent: var(--st-online)">
-        <div class="stat-head"><span class="stat-label">Время работы</span></div>
-        <div class="stat-value">
-            {{ "%.1f"|format((agent.uptime_secs or 0) / 3600) }} ч
-        </div>
-        <div class="stat-foot">
-            процессов: {{ agent.process_count }}
-        </div>
-    </div>
+    {{ stat(
+        "Время работы",
+        "%.1f ч"|format((agent.uptime_secs or 0) / 3600),
+        "процессов: %s"|format(agent.process_count or 0),
+        "st-online"
+    ) }}
 </div>
 
-{# Отметка времени внизу: по ней видно, что данные действительно свежие,
-   а не остались с момента открытия страницы. #}
-<div class="text-muted text-xs mt-1 mb-3">
-    Последняя телеметрия: {{ agent.last_telemetry_at or 'ещё не поступала' }}
+{# ---------- строка «свежесть данных» ---------- #}
+<div class="text-muted text-xs mt-1 mb-3 live-stamp">
+    <span class="dot dot-{{ 'ok' if agent.last_telemetry_at else 'warn' }}"></span>
+    Последняя телеметрия: <strong>{{ agent.last_telemetry_at or 'ещё не поступала' }}</strong>
     · обновлено {{ now }}
 </div>
 
 <div class="grid grid-2">
+
     {# ================= Сведения об узле ================= #}
     <section class="panel">
         <div class="panel-header">
-            <span class="panel-title">Сведения</span>
+            <span class="panel-title">
+                <span class="dot dot-{{ 'ok' if agent.status == 'online' else 'warn' }}"></span>
+                Сведения
+            </span>
         </div>
         <div class="panel-body">
-            <div class="kv">
-                <div class="kv-tight"><span class="text-muted">Идентификатор</span>
-                    <span class="cell-mono text-sm">{{ agent.agent_id }}</span></div>
-                <div class="kv-tight"><span class="text-muted">Версия агента</span>
-                    <span class="cell-mono">{{ agent.agent_version or '—' }}</span></div>
-                <div class="kv-tight"><span class="text-muted">Адреса</span>
-                    <span class="cell-mono text-sm">{{ agent.ip_addresses or '—' }}</span></div>
-                <div class="kv-tight"><span class="text-muted">Первое появление</span>
-                    <span class="cell-mono text-sm">{{ agent.first_seen }}</span></div>
-                <div class="kv-tight"><span class="text-muted">Последняя связь</span>
-                    <span class="cell-mono text-sm">{{ agent.last_seen }}</span></div>
-                <div class="kv-tight"><span class="text-muted">Состояние</span>
-                    <span><span class="badge {{ badge_class(agent.status) }}">{{ agent.status }}</span></span></div>
-                <div class="kv-tight"><span class="text-muted">Сеть (принято)</span>
-                    <span class="cell-mono">{{ agent.net_rx_kb or 0 }} КБ</span></div>
-                <div class="kv-tight"><span class="text-muted">Сеть (отдано)</span>
-                    <span class="cell-mono">{{ agent.net_tx_kb or 0 }} КБ</span></div>
+            <div class="kv kv-grid">
+                <div class="kv-tight">
+                    <span class="text-muted">Идентификатор</span>
+                    <span class="cell-mono text-sm">{{ agent.agent_id }}</span>
+                </div>
+                <div class="kv-tight">
+                    <span class="text-muted">Версия агента</span>
+                    <span class="cell-mono">{{ agent.agent_version or '—' }}</span>
+                </div>
+                <div class="kv-tight">
+                    <span class="text-muted">Адреса</span>
+                    <span class="cell-mono text-sm">{{ agent.ip_addresses or '—' }}</span>
+                </div>
+                <div class="kv-tight">
+                    <span class="text-muted">Первое появление</span>
+                    <span class="cell-mono text-sm">{{ agent.first_seen }}</span>
+                </div>
+                <div class="kv-tight">
+                    <span class="text-muted">Последняя связь</span>
+                    <span class="cell-mono text-sm">{{ agent.last_seen }}</span>
+                </div>
+                <div class="kv-tight">
+                    <span class="text-muted">Состояние</span>
+                    <span><span class="badge {{ badge_class(agent.status) }}">{{ agent.status }}</span></span>
+                </div>
+                <div class="kv-tight">
+                    <span class="text-muted">Сеть (принято)</span>
+                    <span class="cell-mono">{{ agent.net_rx_kb or 0 }} КБ</span>
+                </div>
+                <div class="kv-tight">
+                    <span class="text-muted">Сеть (отдано)</span>
+                    <span class="cell-mono">{{ agent.net_tx_kb or 0 }} КБ</span>
+                </div>
             </div>
 
             <div class="mt-3">
                 <span class="stat-label">Сборщики событий</span>
                 <div class="chip-list mt-1">
                     {% for c in (agent.collectors or '').split(',') %}
-                        {% if c.strip() %}
-                            <span class="chip">{{ c.strip() }}</span>
-                        {% endif %}
+                        {% if c.strip() %}<span class="chip">{{ c.strip() }}</span>{% endif %}
                     {% else %}
                         <span class="text-muted text-sm">не объявлены</span>
                     {% endfor %}
@@ -105,7 +140,7 @@
                 <div class="chip-list mt-1">
                     {% for c in (agent.capabilities or '').split(',') %}
                         {% if c.strip() %}
-                            <span class="chip">{{ action_label(c.strip()) }}</span>
+                            <span class="chip chip-accent">{{ action_label(c.strip()) }}</span>
                         {% endif %}
                     {% endfor %}
                 </div>
@@ -122,7 +157,13 @@
     {# ================= Последние события ================= #}
     <section class="panel">
         <div class="panel-header">
-            <span class="panel-title">Последние события узла</span>
+            <span class="panel-title">
+                <span class="dot dot-info"></span>
+                Последние события узла
+            </span>
+            <div class="panel-header-actions">
+                <span class="text-muted text-sm">{{ events | length }}</span>
+            </div>
         </div>
         <div class="table-wrap">
             <table class="data">
@@ -161,10 +202,64 @@
     </section>
 </div>
 
+{# ================= Сводка по процессам ================= #}
+{% if processes %}
+    {% set top_cpu = processes | sort(attribute='cpu_usage', reverse=true) | list %}
+    {% set top_mem = processes | sort(attribute='memory_kb', reverse=true) | list %}
+    {% set users   = processes | map(attribute='username') | reject('equalto', None) | unique | list %}
+
+    <div class="grid grid-3 mt-3">
+        <section class="panel">
+            <div class="panel-header"><span class="panel-title">Топ по ЦП</span></div>
+            <div class="panel-body">
+                <ol class="mini-list">
+                    {% for p in top_cpu[:3] %}
+                        <li>
+                            <span class="cell-strong">{{ p.name }}</span>
+                            <span class="cell-mono text-xs text-muted">#{{ p.pid }}</span>
+                            <span class="mini-value">{{ "%.1f%%"|format(p.cpu_usage or 0) }}</span>
+                        </li>
+                    {% endfor %}
+                </ol>
+            </div>
+        </section>
+
+        <section class="panel">
+            <div class="panel-header"><span class="panel-title">Топ по памяти</span></div>
+            <div class="panel-body">
+                <ol class="mini-list">
+                    {% for p in top_mem[:3] %}
+                        <li>
+                            <span class="cell-strong">{{ p.name }}</span>
+                            <span class="cell-mono text-xs text-muted">#{{ p.pid }}</span>
+                            <span class="mini-value">{{ "%.0f МБ"|format((p.memory_kb or 0) / 1024) }}</span>
+                        </li>
+                    {% endfor %}
+                </ol>
+            </div>
+        </section>
+
+        <section class="panel">
+            <div class="panel-header"><span class="panel-title">Пользователи</span></div>
+            <div class="panel-body">
+                <div class="chip-list">
+                    {% for u in users[:6] %}<span class="chip">{{ u }}</span>{% endfor %}
+                    {% if users | length > 6 %}
+                        <span class="chip chip-muted">+{{ users | length - 6 }}</span>
+                    {% endif %}
+                </div>
+            </div>
+        </section>
+    </div>
+{% endif %}
+
 {# ================= Процессы ================= #}
 <section class="panel mt-3">
     <div class="panel-header">
-        <span class="panel-title">Процессы</span>
+        <span class="panel-title">
+            <span class="dot dot-info"></span>
+            Процессы
+        </span>
         <div class="panel-header-actions">
             <span class="text-muted text-sm">
                 последний снимок: {{ processes | length }}
@@ -172,7 +267,7 @@
         </div>
     </div>
     <div class="table-wrap">
-        <table class="data">
+        <table class="data data-compact">
             <thead>
                 <tr>
                     <th class="cell-right">PID</th>
@@ -193,10 +288,10 @@
                     <td class="cell-strong">{{ p.name }}</td>
                     <td class="cell-muted">{{ p.username or '—' }}</td>
                     <td class="cell-right cell-mono">
-                        {{ "%.1f"|format(p.cpu_usage or 0) }}%
+                        <span class="tone-{{ tone(p.cpu_usage or 0) }}">{{ "%.1f%%"|format(p.cpu_usage or 0) }}</span>
                     </td>
                     <td class="cell-right cell-mono">
-                        {{ "%.1f"|format((p.memory_kb or 0) / 1024) }} МБ
+                        {{ "%.1f МБ"|format((p.memory_kb or 0) / 1024) }}
                     </td>
                     <td class="cell-muted">{{ p.status or '—' }}</td>
                     <td class="cell-muted cell-mono text-xs cell-truncate"

@@ -1838,3 +1838,64 @@ tr.clickable:hover .text-faint {
     line-height: 1.6;
     margin: 0;
 }
+
+/* Свежесть данных и точки-индикаторы */
+.live-stamp { display: flex; align-items: center; gap: .4rem; }
+.dot {
+    width: .55rem; height: .55rem; border-radius: 50%;
+    display: inline-block; background: currentColor; opacity: .8;
+}
+.dot-ok    { background: var(--st-online, #34d399); }
+.dot-warn  { background: #f59e0b; }
+.dot-bad   { background: #ef4444; }
+.dot-info  { background: var(--cyan, #22d3ee); }
+
+/* Прогресс-бар в плитках статистики */
+.stat-bar {
+    height: 4px; border-radius: 2px;
+    background: color-mix(in srgb, currentColor 12%, transparent);
+    margin: .35rem 0 .15rem; overflow: hidden;
+}
+.stat-bar-fill { height: 100%; border-radius: 2px; transition: width .4s ease; }
+.stat-bar-fill.tone-ok   { background: var(--st-online, #34d399); }
+.stat-bar-fill.tone-warn { background: #f59e0b; }
+.stat-bar-fill.tone-bad  { background: #ef4444; }
+
+/* Цветовые акценты для значений */
+.tone-ok   { color: var(--st-online, #34d399); }
+.tone-warn { color: #f59e0b; }
+.tone-bad  { color: #ef4444; }
+
+/* Сетка «ключ-значение» по две колонки */
+.kv-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: .25rem .75rem;
+}
+
+/* Мини-списки топ-процессов */
+.mini-list { list-style: none; padding: 0; margin: 0; }
+.mini-list li {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    align-items: baseline; gap: .5rem;
+    padding: .25rem 0;
+    border-bottom: 1px dashed color-mix(in srgb, currentColor 10%, transparent);
+}
+.mini-list li:last-child { border-bottom: 0; }
+.mini-value { font-variant-numeric: tabular-nums; font-weight: 600; }
+
+/* Компактнее таблица процессов */
+.data-compact td, .data-compact th { padding-top: .35rem; padding-bottom: .35rem; }
+
+/* Чипы действий */
+.chip-accent {
+    background: color-mix(in srgb, var(--accent, #6366f1) 18%, transparent);
+    border-color: color-mix(in srgb, var(--accent, #6366f1) 40%, transparent);
+}
+.chip-muted { opacity: .7; }
+
+/* Три колонки для сводки */
+.grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; }
+@media (max-width: 900px) { .grid-3 { grid-template-columns: 1fr; } }
+
+/* Tabular-цифры во всех моно-ячейках — ровное выравнивание чисел */
+.cell-mono, .stat-value { font-variant-numeric: tabular-nums; }
