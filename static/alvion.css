@@ -363,13 +363,36 @@ code, kbd, .mono {
     border-top: 1px solid var(--border-subtle);
     font-size: 12px;
     color: var(--text-muted);
+    background: rgba(9, 13, 20, 0.35);
+    position: relative;
+    z-index: 2;
 }
 
 .sidebar-status {
     display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.35rem;
+    width: 100%;
+}
+
+.sidebar-status > div {
+    display: flex;
     align-items: center;
+    justify-content: space-between;
     gap: 0.5rem;
-    margin-bottom: 0.35rem;
+    flex-wrap: wrap;
+    min-width: 0;
+    padding: 0.28rem 0.5rem;
+    border: 1px solid var(--border-subtle);
+    border-radius: 8px;
+    background: rgba(20, 27, 40, 0.7);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.02);
+    transform: translateY(-1px);
+}
+
+.sidebar-status > div > span {
+    line-height: 1.35;
 }
 
 /* ==========================================================================
@@ -1927,3 +1950,4 @@ tr.row-openable:focus-visible {
 body.drawer-open {
     overflow: hidden;
 }
+
