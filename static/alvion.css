@@ -1,23 +1,39 @@
 /* ==========================================================================
-   Alyvion — дизайн-система консоли оператора
+   Alyvion — дизайн-система консоли оператора (редизайн)
    --------------------------------------------------------------------------
-   Тёмная тема класса SOC. Все стили глобальные (wwwroot), а не scoped:
-   изолированные стили .razor.css не действуют на дочерние компоненты,
-   а система переиспользуемых компонентов требует общих правил.
+   Тёмная тема оперативной консоли. Все стили глобальные (wwwroot), а не
+   scoped: изолированные стили .razor.css не действуют на дочерние
+   компоненты, а переиспользуемые компоненты требуют общих правил.
+
+   Принципы редизайна:
+   - Плоская геометрия вместо «карточек SaaS»: тонкие границы вместо теней,
+     умеренное скругление (4–10px), без декоративных цветных полос.
+   - Бейджи — прямоугольные теги с полосой слева, а не «пилюли».
+   - Один акцентный сигнал на весь интерфейс — сдержанный стальной синий,
+     без свечений и градиентов на служебных элементах.
+   - Видимый фокус с клавиатуры и уважение prefers-reduced-motion.
 
    Содержание:
      1. Сброс и переменные
      2. Каркас приложения (боковое меню, верхняя панель, контент)
      3. Навигация
-     4. Панели и карточки
-     5. Показатели (плитки статистики, метры, графики)
-     6. Значки состояний (серьёзность, статус, приоритет, ДЕМО)
-     7. Таблицы
-     8. Кнопки и элементы форм
-     9. Лента событий инцидента
-    10. Пустые состояния
-    11. Вспомогательные классы
-    12. Адаптивность
+     4. Заголовок страницы
+     5. Панели и сетки
+     6. Плитки показателей
+     7. Метры и индикаторы
+     8. Значки состояний (бейджи, чипы)
+     9. Таблицы
+    10. Кнопки
+    11. Формы
+    12. Определения (ключ-значение)
+    13. Лента инцидента
+    14. Пустые состояния
+    15. Уведомления
+    16. Вспомогательные классы
+    17. Страницы ошибок
+    18. Адаптивность
+    19. Служебная разметка Blazor (окно переподключения)
+    20. Панель подробностей события (drawer)
    ========================================================================== */
 
 /* ==========================================================================
@@ -31,71 +47,72 @@
 }
 
 :root {
-    /* --- Поверхности ------------------------------------------------------ */
-    --bg-base: #080b11;
-    --bg-panel: #0e131d;
-    --bg-elevated: #141b28;
-    --bg-hover: #1a2333;
-    --bg-inset: #0a0e16;
+    /* --- Поверхности -------------------------------------------------------
+       Холодный графит, а не чистый чёрный: меньше утомляет глаза при
+       многочасовой смене оператора. */
+    --bg-base: #0a0c11;
+    --bg-panel: #10131a;
+    --bg-elevated: #161a23;
+    --bg-hover: #1b202b;
+    --bg-inset: #07090d;
 
-    /* --- Границы ---------------------------------------------------------- */
-    --border: #1d2739;
-    --border-strong: #2a3850;
-    --border-subtle: #151d2b;
+    /* --- Границы: единственный несущий инструмент иерархии,
+       вместо теней и скруглений разного радиуса ------------------------- */
+    --border: #1e242f;
+    --border-strong: #2c3444;
+    --border-subtle: #161b24;
 
-    /* --- Текст ------------------------------------------------------------ */
-    --text: #e8eefb;
-    --text-secondary: #94a3bd;
-    --text-muted: #64748b;
-    --text-faint: #475569;
+    /* --- Текст --------------------------------------------------------- */
+    --text: #e6e9f0;
+    --text-secondary: #99a2b3;
+    --text-muted: #667085;
+    --text-faint: #454e60;
 
-    /* --- Акценты ---------------------------------------------------------- */
-    --accent: #3d8bfd;
-    --accent-hover: #5c9dff;
-    --accent-soft: rgba(61, 139, 253, 0.12);
-    --accent-glow: rgba(61, 139, 253, 0.35);
+    /* --- Сигнал: один акцент на весь интерфейс --------------------------- */
+    --accent: #3f7de0;
+    --accent-hover: #5c93e8;
+    --accent-soft: rgba(63, 125, 224, 0.11);
+    --accent-line: rgba(63, 125, 224, 0.45);
 
-    --cyan: #22d3ee;
-    --cyan-soft: rgba(34, 211, 238, 0.12);
-    --violet: #a78bfa;
+    --cyan: #22b8cf;
+    --cyan-soft: rgba(34, 184, 207, 0.12);
+    --violet: #8d7cec;
+    --violet-soft: rgba(141, 124, 236, 0.12);
 
-    /* --- Серьёзность события ---------------------------------------------- */
-    --sev-critical: #ff4d6d;
-    --sev-critical-soft: rgba(255, 77, 109, 0.14);
-    --sev-high: #ff8f3f;
-    --sev-high-soft: rgba(255, 143, 63, 0.14);
-    --sev-medium: #ffc53d;
-    --sev-medium-soft: rgba(255, 197, 61, 0.14);
-    --sev-low: #4dabf7;
-    --sev-low-soft: rgba(77, 171, 247, 0.14);
-    --sev-info: #7b8ba3;
-    --sev-info-soft: rgba(123, 139, 163, 0.14);
+    /* --- Серьёзность события --------------------------------------------- */
+    --sev-critical: #ef4a63;
+    --sev-critical-soft: rgba(239, 74, 99, 0.12);
+    --sev-high: #f0863f;
+    --sev-high-soft: rgba(240, 134, 63, 0.12);
+    --sev-medium: #e0b022;
+    --sev-medium-soft: rgba(224, 176, 34, 0.12);
+    --sev-low: #3d84e8;
+    --sev-low-soft: rgba(61, 132, 232, 0.12);
+    --sev-info: #6b7688;
+    --sev-info-soft: rgba(107, 118, 136, 0.14);
 
     /* --- Состояние агента -------------------------------------------------- */
-    --st-online: #34d399;
-    --st-online-soft: rgba(52, 211, 153, 0.14);
-    --st-degraded: #fbbf24;
-    --st-degraded-soft: rgba(251, 191, 36, 0.14);
-    --st-offline: #64748b;
-    --st-offline-soft: rgba(100, 116, 139, 0.14);
-    --st-revoked: #ef4444;
-    --st-revoked-soft: rgba(239, 68, 68, 0.14);
+    --st-online: #26bd8a;
+    --st-online-soft: rgba(38, 189, 138, 0.12);
+    --st-degraded: #e0a622;
+    --st-degraded-soft: rgba(224, 166, 34, 0.12);
+    --st-offline: #626b7d;
+    --st-offline-soft: rgba(98, 107, 125, 0.14);
+    --st-revoked: #e33e3e;
+    --st-revoked-soft: rgba(227, 62, 62, 0.12);
 
-    /* --- Геометрия --------------------------------------------------------- */
-    --radius-sm: 6px;
-    --radius: 10px;
-    --radius-lg: 14px;
+    /* --- Геометрия: умеренное скругление, без «пузырей» -------------------- */
+    --radius-sm: 4px;
+    --radius: 6px;
+    --radius-lg: 10px;
 
-    --sidebar-width: 248px;
-    --topbar-height: 60px;
+    --sidebar-width: 244px;
+    --topbar-height: 56px;
 
-    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    --font-sans: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto,
                  "Helvetica Neue", Arial, sans-serif;
     --font-mono: "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono",
                  Menlo, monospace;
-
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 16px rgba(0, 0, 0, 0.25);
-    --shadow-lg: 0 8px 32px rgba(0, 0, 0, 0.45);
 }
 
 html,
@@ -103,12 +120,6 @@ body {
     margin: 0;
     padding: 0;
     height: 100%;
-
-    /* Тёмная схема сообщает браузеру, что оформление тёмное.
-       Без этого нативные элементы — полосы прокрутки, раскрывающиеся
-       списки, поля даты — рисуются светлыми и «выпадают» из темы.
-       Дублирует <meta name="color-scheme"> на случай, если стиль
-       применится раньше разбора разметки. */
     color-scheme: dark;
 }
 
@@ -148,7 +159,28 @@ code, kbd, .mono {
     font-size: 0.86em;
 }
 
-/* Полоса прокрутки в тон интерфейсу */
+/* Видимый фокус с клавиатуры на любом интерактивном элементе. Кольцо не
+   зависит от типа элемента, поэтому определено один раз здесь. */
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.001ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.001ms !important;
+    }
+}
+
 ::-webkit-scrollbar {
     width: 10px;
     height: 10px;
@@ -159,13 +191,13 @@ code, kbd, .mono {
 }
 
 ::-webkit-scrollbar-thumb {
-    background: #22304a;
+    background: #202838;
     border-radius: 6px;
     border: 2px solid var(--bg-base);
 }
 
 ::-webkit-scrollbar-thumb:hover {
-    background: #2f4160;
+    background: #2b374c;
 }
 
 /* ==========================================================================
@@ -180,7 +212,7 @@ code, kbd, .mono {
 .app-sidebar {
     width: var(--sidebar-width);
     flex-shrink: 0;
-    background: linear-gradient(180deg, #0c1119 0%, #090d14 100%);
+    background: var(--bg-panel);
     border-right: 1px solid var(--border);
     display: flex;
     flex-direction: column;
@@ -201,8 +233,8 @@ code, kbd, .mono {
     height: var(--topbar-height);
     flex-shrink: 0;
     border-bottom: 1px solid var(--border);
-    background: rgba(10, 14, 22, 0.85);
-    backdrop-filter: blur(12px);
+    background: rgba(10, 12, 17, 0.9);
+    backdrop-filter: blur(10px);
     display: flex;
     align-items: center;
     gap: 1rem;
@@ -219,7 +251,9 @@ code, kbd, .mono {
     width: 100%;
 }
 
-/* --- Фирменный блок в боковом меню --------------------------------------- */
+/* --- Фирменный блок в боковом меню ---------------------------------------
+   Квадратная (не круглая) метка: техническая, а не «дружелюбная» форма —
+   в тон остальной геометрии интерфейса. Без свечения. */
 
 .brand {
     display: flex;
@@ -230,36 +264,34 @@ code, kbd, .mono {
 }
 
 .brand-mark {
-    width: 34px;
-    height: 34px;
+    width: 30px;
+    height: 30px;
     flex-shrink: 0;
-    border-radius: 9px;
-    background: linear-gradient(135deg, var(--accent) 0%, var(--cyan) 100%);
+    border-radius: var(--radius-sm);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
     display: grid;
     place-items: center;
-    color: #06121f;
-    box-shadow: 0 0 18px var(--accent-glow);
+    color: var(--accent);
 }
 
 .brand-text {
     display: flex;
     flex-direction: column;
-    line-height: 1.15;
+    line-height: 1.2;
     min-width: 0;
 }
 
 .brand-name {
-    font-weight: 700;
-    font-size: 15px;
-    letter-spacing: 0.02em;
+    font-weight: 650;
+    font-size: 14.5px;
+    letter-spacing: 0.01em;
     color: var(--text);
 }
 
 .brand-sub {
-    font-size: 10.5px;
+    font-size: 11px;
     color: var(--text-muted);
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
 }
 
 /* ==========================================================================
@@ -267,11 +299,9 @@ code, kbd, .mono {
    ========================================================================== */
 
 .nav-section {
-    padding: 1.1rem 0.9rem 0.35rem;
-    font-size: 10.5px;
+    padding: 1.15rem 0.9rem 0.4rem;
+    font-size: 11px;
     font-weight: 600;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
     color: var(--text-faint);
 }
 
@@ -281,14 +311,14 @@ code, kbd, .mono {
     padding: 0 0.6rem 1rem;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 1px;
 }
 
 .nav-item {
     display: flex;
     align-items: center;
     gap: 0.7rem;
-    padding: 0.55rem 0.7rem;
+    padding: 0.52rem 0.7rem;
     border-radius: var(--radius-sm);
     color: var(--text-secondary);
     font-size: 13.5px;
@@ -307,17 +337,16 @@ code, kbd, .mono {
     color: var(--text);
 }
 
+/* Индикатор активного пункта: сплошная линия без свечения. */
 .nav-item.active::before {
     content: "";
     position: absolute;
     left: -0.6rem;
     top: 50%;
     transform: translateY(-50%);
-    width: 3px;
-    height: 18px;
-    border-radius: 0 3px 3px 0;
+    width: 2px;
+    height: 16px;
     background: var(--accent);
-    box-shadow: 0 0 10px var(--accent-glow);
 }
 
 .nav-item .nav-icon {
@@ -338,13 +367,12 @@ code, kbd, .mono {
     white-space: nowrap;
 }
 
-/* Счётчик справа в пункте меню */
 .nav-count {
     font-size: 11px;
     font-weight: 600;
     font-family: var(--font-mono);
     padding: 1px 6px;
-    border-radius: 20px;
+    border-radius: var(--radius-sm);
     background: var(--bg-elevated);
     color: var(--text-secondary);
     border: 1px solid var(--border);
@@ -353,27 +381,26 @@ code, kbd, .mono {
 .nav-count.alert {
     background: var(--sev-critical-soft);
     color: var(--sev-critical);
-    border-color: rgba(255, 77, 109, 0.3);
+    border-color: rgba(239, 74, 99, 0.3);
 }
 
-/* Состояние связи в подвале бокового меню */
 .sidebar-footer {
     margin-top: auto;
     padding: 0.9rem 1.15rem;
     border-top: 1px solid var(--border-subtle);
     font-size: 12px;
     color: var(--text-muted);
-    background: rgba(9, 13, 20, 0.35);
-    position: relative;
-    z-index: 2;
 }
 
 .sidebar-status {
     display: flex;
     flex-direction: column;
     align-items: stretch;
-    gap: 0.35rem;
+    gap: 1px;
     width: 100%;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
 }
 
 .sidebar-status > div {
@@ -383,12 +410,8 @@ code, kbd, .mono {
     gap: 0.5rem;
     flex-wrap: wrap;
     min-width: 0;
-    padding: 0.28rem 0.5rem;
-    border: 1px solid var(--border-subtle);
-    border-radius: 8px;
-    background: rgba(20, 27, 40, 0.7);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.02);
-    transform: translateY(-1px);
+    padding: 0.4rem 0.6rem;
+    background: var(--bg-inset);
 }
 
 .sidebar-status > div > span {
@@ -402,19 +425,17 @@ code, kbd, .mono {
 .topbar-title {
     display: flex;
     flex-direction: column;
-    line-height: 1.2;
+    line-height: 1.25;
     min-width: 0;
 }
 
 .topbar-eyebrow {
-    font-size: 10.5px;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
+    font-size: 11px;
     color: var(--text-faint);
 }
 
 .topbar-heading {
-    font-size: 15px;
+    font-size: 14.5px;
     font-weight: 600;
 }
 
@@ -447,22 +468,23 @@ code, kbd, .mono {
     display: flex;
     align-items: center;
     gap: 0.55rem;
-    padding: 0.32rem 0.7rem 0.32rem 0.35rem;
+    padding: 0.3rem 0.7rem 0.3rem 0.3rem;
     border: 1px solid var(--border);
-    border-radius: 30px;
+    border-radius: var(--radius);
     background: var(--bg-panel);
 }
 
 .operator-avatar {
-    width: 26px;
-    height: 26px;
-    border-radius: 50%;
-    background: linear-gradient(135deg, var(--accent), var(--violet));
+    width: 24px;
+    height: 24px;
+    border-radius: var(--radius-sm);
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-strong);
     display: grid;
     place-items: center;
     font-size: 11px;
-    font-weight: 700;
-    color: #06121f;
+    font-weight: 650;
+    color: var(--accent);
 }
 
 .operator-name {
@@ -488,16 +510,16 @@ code, kbd, .mono {
 }
 
 .page-title {
-    font-size: 22px;
+    font-size: 21px;
     font-weight: 650;
-    letter-spacing: -0.02em;
-    margin-bottom: 0.2rem;
+    letter-spacing: -0.01em;
+    margin-bottom: 0.25rem;
 }
 
 .page-subtitle {
     font-size: 13px;
     color: var(--text-secondary);
-    max-width: 90ch;
+    max-width: 82ch;
 }
 
 .page-actions {
@@ -508,7 +530,7 @@ code, kbd, .mono {
 }
 
 /* ==========================================================================
-   6. Панели и карточки
+   6. Панели и сетки
    ========================================================================== */
 
 .panel {
@@ -526,13 +548,12 @@ code, kbd, .mono {
     display: flex;
     align-items: center;
     gap: 0.75rem;
-    padding: 0.85rem 1.1rem;
+    padding: 0.8rem 1.1rem;
     border-bottom: 1px solid var(--border-subtle);
-    background: rgba(255, 255, 255, 0.012);
 }
 
 .panel-title {
-    font-size: 13.5px;
+    font-size: 13px;
     font-weight: 600;
     display: flex;
     align-items: center;
@@ -567,7 +588,6 @@ code, kbd, .mono {
     gap: 0.75rem;
 }
 
-/* Сетка панелей */
 .grid {
     display: grid;
     gap: 1.25rem;
@@ -596,6 +616,10 @@ code, kbd, .mono {
 
 /* ==========================================================================
    7. Плитки показателей
+   --------------------------------------------------------------------------
+   Без декоративной цветной полосы слева и без «подъёма» карточки при
+   наведении: акцент — тонкая линия под значением, окрашенная по смыслу
+   плитки. Так плитка остаётся плоской панелью, а не карточкой-стикером.
    ========================================================================== */
 
 .stat-grid {
@@ -609,30 +633,15 @@ code, kbd, .mono {
     background: var(--bg-panel);
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    padding: 1rem 1.1rem;
+    padding: 1rem 1.1rem 0.9rem;
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
-    position: relative;
-    overflow: hidden;
-    transition: border-color 0.15s ease, transform 0.15s ease;
+    gap: 0.55rem;
+    transition: border-color 0.15s ease;
 }
 
 .stat:hover {
     border-color: var(--border-strong);
-    transform: translateY(-1px);
-}
-
-/* Цветная полоса слева — акцент плитки */
-.stat::after {
-    content: "";
-    position: absolute;
-    left: 0;
-    top: 0;
-    bottom: 0;
-    width: 3px;
-    background: var(--stat-accent, var(--accent));
-    opacity: 0.85;
 }
 
 .stat-head {
@@ -645,24 +654,25 @@ code, kbd, .mono {
 .stat-label {
     font-size: 11.5px;
     font-weight: 500;
-    text-transform: uppercase;
-    letter-spacing: 0.07em;
     color: var(--text-muted);
 }
 
 .stat-icon {
     color: var(--stat-accent, var(--accent));
-    opacity: 0.85;
+    opacity: 0.9;
     display: grid;
     place-items: center;
 }
 
 .stat-value {
-    font-size: 27px;
-    font-weight: 650;
+    font-family: var(--font-mono);
+    font-size: 26px;
+    font-weight: 600;
     line-height: 1.1;
-    letter-spacing: -0.02em;
+    letter-spacing: -0.01em;
     font-variant-numeric: tabular-nums;
+    padding-bottom: 0.55rem;
+    border-bottom: 2px solid var(--stat-accent, var(--accent));
 }
 
 .stat-unit {
@@ -685,8 +695,8 @@ code, kbd, .mono {
    ========================================================================== */
 
 .meter {
-    height: 6px;
-    border-radius: 4px;
+    height: 5px;
+    border-radius: 3px;
     background: var(--bg-inset);
     overflow: hidden;
     border: 1px solid var(--border-subtle);
@@ -694,14 +704,14 @@ code, kbd, .mono {
 
 .meter-fill {
     height: 100%;
-    border-radius: 4px;
+    border-radius: 3px;
     background: var(--accent);
     transition: width 0.4s ease;
 }
 
-.meter-fill.ok { background: linear-gradient(90deg, #22c55e, #34d399); }
-.meter-fill.warn { background: linear-gradient(90deg, #f59e0b, #fbbf24); }
-.meter-fill.crit { background: linear-gradient(90deg, #dc2626, #ff4d6d); }
+.meter-fill.ok { background: var(--st-online); }
+.meter-fill.warn { background: var(--st-degraded); }
+.meter-fill.crit { background: var(--sev-critical); }
 
 .meter-row {
     display: flex;
@@ -730,7 +740,6 @@ code, kbd, .mono {
     margin-top: 1rem;
 }
 
-/* Круговой индикатор риска */
 .risk-ring {
     display: grid;
     place-items: center;
@@ -753,26 +762,28 @@ code, kbd, .mono {
 
 .risk-ring-label {
     font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
     color: var(--text-muted);
 }
 
 /* ==========================================================================
    9. Значки состояний
+   --------------------------------------------------------------------------
+   Прямоугольный тег с полосой слева вместо «пилюли» — тот же смысл, но
+   более техническое, консольное прочтение, уместное для рабочего
+   инструмента оператора, а не для маркетинговой страницы.
    ========================================================================== */
 
 .badge {
     display: inline-flex;
     align-items: center;
     gap: 0.32rem;
-    padding: 2px 8px;
-    border-radius: 20px;
+    padding: 2px 7px 2px 6px;
+    border-radius: var(--radius-sm);
+    border-left: 2px solid currentColor;
     font-size: 11.5px;
     font-weight: 600;
     line-height: 1.6;
     white-space: nowrap;
-    border: 1px solid transparent;
 }
 
 .badge .badge-dot {
@@ -784,43 +795,42 @@ code, kbd, .mono {
 }
 
 /* --- Серьёзность --------------------------------------------------------- */
-.badge-critical { background: var(--sev-critical-soft); color: var(--sev-critical); border-color: rgba(255, 77, 109, 0.3); }
-.badge-high     { background: var(--sev-high-soft);     color: var(--sev-high);     border-color: rgba(255, 143, 63, 0.3); }
-.badge-medium   { background: var(--sev-medium-soft);   color: var(--sev-medium);   border-color: rgba(255, 197, 61, 0.3); }
-.badge-low      { background: var(--sev-low-soft);      color: var(--sev-low);      border-color: rgba(77, 171, 247, 0.3); }
-.badge-info     { background: var(--sev-info-soft);     color: var(--sev-info);     border-color: rgba(123, 139, 163, 0.3); }
+.badge-critical { background: var(--sev-critical-soft); color: var(--sev-critical); }
+.badge-high     { background: var(--sev-high-soft);     color: var(--sev-high); }
+.badge-medium   { background: var(--sev-medium-soft);   color: var(--sev-medium); }
+.badge-low      { background: var(--sev-low-soft);      color: var(--sev-low); }
+.badge-info     { background: var(--sev-info-soft);     color: var(--sev-info); }
 
 /* --- Состояние агента ---------------------------------------------------- */
-.badge-online   { background: var(--st-online-soft);   color: var(--st-online);   border-color: rgba(52, 211, 153, 0.3); }
-.badge-degraded { background: var(--st-degraded-soft); color: var(--st-degraded); border-color: rgba(251, 191, 36, 0.3); }
-.badge-offline  { background: var(--st-offline-soft);  color: var(--st-offline);  border-color: rgba(100, 116, 139, 0.3); }
-.badge-revoked  { background: var(--st-revoked-soft);  color: var(--st-revoked);  border-color: rgba(239, 68, 68, 0.3); }
+.badge-online   { background: var(--st-online-soft);   color: var(--st-online); }
+.badge-degraded { background: var(--st-degraded-soft); color: var(--st-degraded); }
+.badge-offline  { background: var(--st-offline-soft);  color: var(--st-offline); }
+.badge-revoked  { background: var(--st-revoked-soft);  color: var(--st-revoked); }
 
 /* --- Статус инцидента ---------------------------------------------------- */
-.badge-new           { background: var(--accord, rgba(61,139,253,.14)); color: #6ba6ff; border-color: rgba(61, 139, 253, 0.3); }
-.badge-investigating { background: var(--st-degraded-soft); color: var(--st-degraded); border-color: rgba(251, 191, 36, 0.3); }
-.badge-contained     { background: var(--cyan-soft); color: var(--cyan); border-color: rgba(34, 211, 238, 0.3); }
-.badge-resolved      { background: var(--st-online-soft); color: var(--st-online); border-color: rgba(52, 211, 153, 0.3); }
-.badge-falsepositive { background: var(--st-offline-soft); color: #94a3bd; border-color: rgba(100, 116, 139, 0.3); }
+.badge-new           { background: var(--accent-soft); color: var(--accent-hover); }
+.badge-investigating { background: var(--st-degraded-soft); color: var(--st-degraded); }
+.badge-contained     { background: var(--cyan-soft); color: var(--cyan); }
+.badge-resolved      { background: var(--st-online-soft); color: var(--st-online); }
+.badge-falsepositive { background: var(--st-offline-soft); color: #98a3b8; }
 
 /* --- Статус команды реагирования ----------------------------------------- */
-.badge-pending   { background: var(--st-offline-soft); color: #a8b6cc; border-color: rgba(100, 116, 139, 0.35); }
-.badge-sent      { background: var(--sev-low-soft); color: var(--sev-low); border-color: rgba(77, 171, 247, 0.3); }
-.badge-succeeded { background: var(--st-online-soft); color: var(--st-online); border-color: rgba(52, 211, 153, 0.3); }
-.badge-failed    { background: var(--sev-critical-soft); color: var(--sev-critical); border-color: rgba(255, 77, 109, 0.3); }
-.badge-rejected  { background: var(--sev-high-soft); color: var(--sev-high); border-color: rgba(255, 143, 63, 0.3); }
-.badge-timedout  { background: var(--sev-high-soft); color: var(--sev-high); border-color: rgba(255, 143, 63, 0.3); }
-.badge-cancelled { background: var(--st-offline-soft); color: var(--st-offline); border-color: rgba(100, 116, 139, 0.3); }
+.badge-pending   { background: var(--st-offline-soft); color: #a8b6cc; }
+.badge-sent      { background: var(--sev-low-soft); color: var(--sev-low); }
+.badge-succeeded { background: var(--st-online-soft); color: var(--st-online); }
+.badge-failed    { background: var(--sev-critical-soft); color: var(--sev-critical); }
+.badge-rejected  { background: var(--sev-high-soft); color: var(--sev-high); }
+.badge-timedout  { background: var(--sev-high-soft); color: var(--sev-high); }
+.badge-cancelled { background: var(--st-offline-soft); color: var(--st-offline); }
 
 /* --- Метка демонстрационных данных --------------------------------------- */
 .badge-demo {
-    background: rgba(167, 139, 250, 0.14);
+    background: var(--violet-soft);
     color: var(--violet);
-    border-color: rgba(167, 139, 250, 0.35);
-    border-style: dashed;
+    border-left-style: dashed;
     font-size: 10px;
-    letter-spacing: 0.08em;
-    padding: 1px 6px;
+    letter-spacing: 0.03em;
+    padding: 1px 6px 1px 6px;
 }
 
 /* --- Нейтральные метки --------------------------------------------------- */
@@ -848,7 +858,6 @@ code, kbd, .mono {
     gap: 0.35rem;
 }
 
-/* Индикатор «живой» связи */
 .pulse-dot {
     width: 7px;
     height: 7px;
@@ -864,12 +873,12 @@ code, kbd, .mono {
     inset: -3px;
     border-radius: 50%;
     border: 1px solid currentColor;
-    opacity: 0.5;
+    opacity: 0.45;
     animation: pulse 2s ease-out infinite;
 }
 
 @keyframes pulse {
-    0%   { transform: scale(0.7); opacity: 0.6; }
+    0%   { transform: scale(0.7); opacity: 0.5; }
     70%  { transform: scale(1.5); opacity: 0; }
     100% { transform: scale(1.5); opacity: 0; }
 }
@@ -891,12 +900,10 @@ table.data {
 table.data thead th {
     text-align: left;
     padding: 0.6rem 1.1rem;
-    font-size: 11px;
+    font-size: 11.5px;
     font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.07em;
     color: var(--text-muted);
-    background: rgba(255, 255, 255, 0.015);
+    background: var(--bg-inset);
     border-bottom: 1px solid var(--border);
     white-space: nowrap;
     position: sticky;
@@ -905,7 +912,7 @@ table.data thead th {
 }
 
 table.data tbody td {
-    padding: 0.65rem 1.1rem;
+    padding: 0.62rem 1.1rem;
     border-bottom: 1px solid var(--border-subtle);
     vertical-align: middle;
 }
@@ -915,7 +922,7 @@ table.data tbody tr {
 }
 
 table.data tbody tr:hover {
-    background: rgba(255, 255, 255, 0.022);
+    background: var(--bg-hover);
 }
 
 table.data tbody tr:last-child td {
@@ -926,9 +933,9 @@ table.data tbody tr.clickable {
     cursor: pointer;
 }
 
-table.data tbody tr.row-critical { box-shadow: inset 3px 0 0 var(--sev-critical); }
-table.data tbody tr.row-high     { box-shadow: inset 3px 0 0 var(--sev-high); }
-table.data tbody tr.row-medium   { box-shadow: inset 3px 0 0 var(--sev-medium); }
+table.data tbody tr.row-critical { box-shadow: inset 2px 0 0 var(--sev-critical); }
+table.data tbody tr.row-high     { box-shadow: inset 2px 0 0 var(--sev-high); }
+table.data tbody tr.row-medium   { box-shadow: inset 2px 0 0 var(--sev-medium); }
 
 .cell-strong {
     font-weight: 550;
@@ -974,7 +981,7 @@ table.data tbody tr.row-medium   { box-shadow: inset 3px 0 0 var(--sev-medium); 
     font-size: 13px;
     font-weight: 500;
     cursor: pointer;
-    transition: background 0.12s ease, border-color 0.12s ease, transform 0.08s ease;
+    transition: background 0.12s ease, border-color 0.12s ease;
     white-space: nowrap;
     text-decoration: none;
     line-height: 1.5;
@@ -982,12 +989,8 @@ table.data tbody tr.row-medium   { box-shadow: inset 3px 0 0 var(--sev-medium); 
 
 .btn:hover:not(:disabled) {
     background: var(--bg-hover);
-    border-color: #35496a;
+    border-color: #3a4a63;
     color: var(--text);
-}
-
-.btn:active:not(:disabled) {
-    transform: translateY(1px);
 }
 
 .btn:disabled,
@@ -1010,14 +1013,14 @@ table.data tbody tr.row-medium   { box-shadow: inset 3px 0 0 var(--sev-medium); 
 }
 
 .btn-danger {
-    background: rgba(255, 77, 109, 0.14);
-    border-color: rgba(255, 77, 109, 0.4);
+    background: rgba(239, 74, 99, 0.12);
+    border-color: rgba(239, 74, 99, 0.4);
     color: var(--sev-critical);
 }
 
 .btn-danger:hover:not(:disabled) {
-    background: rgba(255, 77, 109, 0.22);
-    border-color: rgba(255, 77, 109, 0.6);
+    background: rgba(239, 74, 99, 0.2);
+    border-color: rgba(239, 74, 99, 0.6);
     color: var(--sev-critical);
 }
 
@@ -1083,7 +1086,7 @@ table.data tbody tr.row-medium   { box-shadow: inset 3px 0 0 var(--sev-medium); 
 .select {
     cursor: pointer;
     appearance: none;
-    background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2394a3bd' stroke-width='2.5' stroke-linecap='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2399a2b3' stroke-width='2.5' stroke-linecap='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
     background-repeat: no-repeat;
     background-position: right 0.6rem center;
     padding-right: 2rem;
@@ -1108,7 +1111,6 @@ table.data tbody tr.row-medium   { box-shadow: inset 3px 0 0 var(--sev-medium); 
     padding-left: 2.1rem;
 }
 
-/* Панель фильтров */
 .filter-bar {
     display: flex;
     align-items: center;
@@ -1116,7 +1118,6 @@ table.data tbody tr.row-medium   { box-shadow: inset 3px 0 0 var(--sev-medium); 
     flex-wrap: wrap;
     padding: 0.8rem 1.1rem;
     border-bottom: 1px solid var(--border-subtle);
-    background: rgba(255, 255, 255, 0.012);
 }
 
 .filter-bar .search-box {
@@ -1132,7 +1133,6 @@ table.data tbody tr.row-medium   { box-shadow: inset 3px 0 0 var(--sev-medium); 
     font-variant-numeric: tabular-nums;
 }
 
-/* Переключатель (сегментированный) */
 .segmented {
     display: inline-flex;
     border: 1px solid var(--border-strong);
@@ -1196,7 +1196,7 @@ table.data tbody tr.row-medium   { box-shadow: inset 3px 0 0 var(--sev-medium); 
 .timeline {
     list-style: none;
     margin: 0;
-    padding: 0.25rem 0 0.25rem 0;
+    padding: 0.25rem 0;
 }
 
 .timeline-item {
@@ -1211,7 +1211,6 @@ table.data tbody tr.row-medium   { box-shadow: inset 3px 0 0 var(--sev-medium); 
     padding-bottom: 0;
 }
 
-/* Вертикальная линия, соединяющая записи */
 .timeline-item:not(:last-child)::before {
     content: "";
     position: absolute;
@@ -1225,7 +1224,7 @@ table.data tbody tr.row-medium   { box-shadow: inset 3px 0 0 var(--sev-medium); 
 .timeline-marker {
     width: 21px;
     height: 21px;
-    border-radius: 50%;
+    border-radius: var(--radius-sm);
     display: grid;
     place-items: center;
     background: var(--bg-elevated);
@@ -1234,10 +1233,10 @@ table.data tbody tr.row-medium   { box-shadow: inset 3px 0 0 var(--sev-medium); 
     z-index: 1;
 }
 
-.timeline-marker.detection { color: var(--sev-high); border-color: rgba(255, 143, 63, 0.4); background: var(--sev-high-soft); }
-.timeline-marker.command   { color: var(--accent); border-color: rgba(61, 139, 253, 0.4); background: var(--accent-soft); }
-.timeline-marker.status    { color: var(--cyan); border-color: rgba(34, 211, 238, 0.4); background: var(--cyan-soft); }
-.timeline-marker.event     { color: var(--st-online); border-color: rgba(52, 211, 153, 0.4); background: var(--st-online-soft); }
+.timeline-marker.detection { color: var(--sev-high); border-color: rgba(240, 134, 63, 0.4); background: var(--sev-high-soft); }
+.timeline-marker.command   { color: var(--accent); border-color: rgba(63, 125, 224, 0.4); background: var(--accent-soft); }
+.timeline-marker.status    { color: var(--cyan); border-color: rgba(34, 184, 207, 0.4); background: var(--cyan-soft); }
+.timeline-marker.event     { color: var(--st-online); border-color: rgba(38, 189, 138, 0.4); background: var(--st-online-soft); }
 
 .timeline-content {
     min-width: 0;
@@ -1285,9 +1284,9 @@ table.data tbody tr.row-medium   { box-shadow: inset 3px 0 0 var(--sev-medium); 
 }
 
 .empty-icon {
-    width: 46px;
-    height: 46px;
-    border-radius: 12px;
+    width: 44px;
+    height: 44px;
+    border-radius: var(--radius);
     display: grid;
     place-items: center;
     background: var(--bg-elevated);
@@ -1329,13 +1328,13 @@ table.data tbody tr.row-medium   { box-shadow: inset 3px 0 0 var(--sev-medium); 
     margin-top: 1px;
 }
 
-.notice-info    { border-color: rgba(61, 139, 253, 0.35); background: var(--accent-soft); }
+.notice-info    { border-color: rgba(63, 125, 224, 0.35); background: var(--accent-soft); }
 .notice-info .notice-icon { color: var(--accent); }
-.notice-warn    { border-color: rgba(251, 191, 36, 0.35); background: var(--st-degraded-soft); }
+.notice-warn    { border-color: rgba(224, 166, 34, 0.35); background: var(--st-degraded-soft); }
 .notice-warn .notice-icon { color: var(--st-degraded); }
-.notice-ok      { border-color: rgba(52, 211, 153, 0.35); background: var(--st-online-soft); }
+.notice-ok      { border-color: rgba(38, 189, 138, 0.35); background: var(--st-online-soft); }
 .notice-ok .notice-icon { color: var(--st-online); }
-.notice-danger  { border-color: rgba(255, 77, 109, 0.35); background: var(--sev-critical-soft); }
+.notice-danger  { border-color: rgba(239, 74, 99, 0.35); background: var(--sev-critical-soft); }
 .notice-danger .notice-icon { color: var(--sev-critical); }
 
 /* ==========================================================================
@@ -1382,102 +1381,7 @@ table.data tbody tr.row-medium   { box-shadow: inset 3px 0 0 var(--sev-medium); 
 .hidden { display: none; }
 
 /* ==========================================================================
-   18. Служебная разметка Blazor
-   ========================================================================== */
-
-#blazor-error-ui {
-    display: none;
-    position: fixed;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    z-index: 1000;
-    padding: 0.85rem 1.25rem;
-    background: #b32121;
-    color: #fff;
-    font-size: 13.5px;
-    box-shadow: var(--shadow-lg);
-}
-
-#blazor-error-ui .reload {
-    color: #fff;
-    text-decoration: underline;
-    margin-left: 0.5rem;
-}
-
-#blazor-error-ui .dismiss {
-    cursor: pointer;
-    float: right;
-    font-size: 16px;
-}
-
-.loading {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    padding: 2rem;
-    justify-content: center;
-    color: var(--text-muted);
-    font-size: 13px;
-}
-
-.spinner {
-    width: 15px;
-    height: 15px;
-    border: 2px solid var(--border-strong);
-    border-top-color: var(--accent);
-    border-radius: 50%;
-    animation: spin 0.7s linear infinite;
-}
-
-@keyframes spin {
-    to { transform: rotate(360deg); }
-}
-
-/* ==========================================================================
-   19. Страницы ошибок
-   ========================================================================== */
-
-.error-page {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    text-align: center;
-    gap: 0.5rem;
-    min-height: 60vh;
-    padding: 2rem;
-}
-
-.error-code {
-    font-family: var(--font-mono);
-    font-size: 76px;
-    font-weight: 700;
-    line-height: 1;
-    letter-spacing: -0.04em;
-    background: linear-gradient(180deg, var(--text-primary), var(--text-faint));
-    -webkit-background-clip: text;
-    background-clip: text;
-    -webkit-text-fill-color: transparent;
-}
-
-.error-title {
-    font-size: 21px;
-    font-weight: 600;
-    color: var(--text-primary);
-    margin: 0;
-}
-
-.error-text {
-    font-size: 13.5px;
-    color: var(--text-muted);
-    max-width: 520px;
-    line-height: 1.6;
-    margin: 0;
-}
-
-/* ==========================================================================
-   20. Адаптивность
+   18. Адаптивность
    ========================================================================== */
 
 @media (max-width: 1400px) {
@@ -1492,7 +1396,7 @@ table.data tbody tr.row-medium   { box-shadow: inset 3px 0 0 var(--sev-medium); 
 
 @media (max-width: 900px) {
     .app-sidebar {
-        width: 64px;
+        width: 60px;
     }
 
     .brand-text,
@@ -1514,104 +1418,21 @@ table.data tbody tr.row-medium   { box-shadow: inset 3px 0 0 var(--sev-medium); 
 }
 
 /* ==========================================================================
-   20. Детали события и работа с данными
+   19. Служебная разметка Blazor: окно переподключения к Core
 
-   Раскрытая строка события: действия с данными (копирование, выгрузка)
-   и вывод исходных полей источника. Блок кода общий — используется
-   и в событиях, и в карточках узлов, и в реагировании.
-   ========================================================================== */
-
-.event-detail {
-    background: var(--bg-inset);
-    padding: 0 !important;
-}
-
-/* Панель действий над раскрытой записью. */
-.detail-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem;
-    align-items: center;
-    padding: 0.7rem 1rem;
-    border-bottom: 1px solid var(--border);
-    background: var(--bg-panel);
-}
-
-/* Единый блок для фрагментов кода, JSON и «сырых» данных источников. */
-.code-block {
-    margin: 0;
-    padding: 0.7rem 0.85rem;
-    background: var(--bg-base);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    overflow-x: auto;
-    max-height: 340px;
-    overflow-y: auto;
-    font-family: var(--font-mono);
-    font-size: 11.5px;
-    line-height: 1.6;
-    color: var(--text-secondary);
-    white-space: pre-wrap;
-    word-break: break-word;
-    tab-size: 2;
-}
-
-/* Кнопка, подтвердившая копирование: краткая зелёная подсветка. */
-.btn-outline:disabled,
-.btn-ghost:disabled {
-    opacity: 0.75;
-    cursor: default;
-}
-
-.btn .icon + span,
-.btn span + .icon {
-    margin-left: 0.15rem;
-}
-
-/* Раскрытая строка не должна подсвечиваться при наведении. */
-tr.clickable:hover + tr .event-detail,
-tr .event-detail:hover {
-    background: var(--bg-inset);
-}
-
-/* Кликабельные строки таблиц: подсказка о том, что запись раскрывается. */
-tr.clickable {
-    cursor: pointer;
-}
-
-tr.clickable:hover td {
-    background: var(--bg-inset);
-}
-
-tr.clickable td:first-child {
-    position: relative;
-}
-
-/* Отклик на наведение для стрелки раскрытия. */
-tr.clickable:hover .text-faint {
-    color: var(--accent);
-}
-
-/* ==========================================================================
-   21. Окно переподключения к Core
-
-   Оформление ГЛОБАЛЬНОЕ (не @scope) намеренно: элемент #components-reconnect-modal
-   лежит вне дерева компонентов, и изолированные стили до него не доходят.
-
-   ПОЧЕМУ ТАК СЛОЖНО.
+   Оформление ГЛОБАЛЬНОЕ (не @scope) намеренно: элемент
+   #components-reconnect-modal лежит вне дерева компонентов, и изолированные
+   стили до него не доходят.
 
    Blazor при обрыве связи ищет элемент с этим id. Если элемент есть, он
    лишь переключает его классы состояний, а текст и оформление берутся
-   отсюда. Если элемента нет, Blazor создаёт свой — с теневым корнем
-   (Shadow DOM) и собственными стилями внутри, с английским текстом.
-   В теневой корень внешний CSS не проникает, поэтому такое окно остаётся
-   светлым, и светло-серый текст тёмной темы на нём почти не читается.
+   отсюда. Если элемента нет, Blazor создаёт свой — с теневым корнем и
+   собственными стилями внутри, с английским текстом, куда внешний CSS
+   не проникает.
 
    Видимость задаётся ТОЛЬКО классами состояний, без JavaScript и без
-   <dialog>: так окно показывается даже при сбое загрузки сценария.
+   <dialog>: окно показывается даже при сбое загрузки сценария.
    ========================================================================== */
-
-/* --- Окно по умолчанию скрыто ------------------------------------------- */
 
 #components-reconnect-modal {
     display: none;
@@ -1620,12 +1441,10 @@ tr.clickable:hover .text-faint {
     z-index: 10000;
     align-items: center;
     justify-content: center;
-    background: rgba(4, 7, 12, 0.78);
+    background: rgba(4, 6, 10, 0.8);
     padding: 1rem;
     backdrop-filter: blur(2px);
 }
-
-/* --- Показ по состояниям, которые ставит Blazor -------------------------- */
 
 #components-reconnect-modal.components-reconnect-show,
 #components-reconnect-modal.components-reconnect-retrying,
@@ -1634,8 +1453,6 @@ tr.clickable:hover .text-faint {
 #components-reconnect-modal.components-reconnect-resume-failed {
     display: flex;
 }
-
-/* --- Карточка ------------------------------------------------------------ */
 
 .reconnect-card {
     display: flex;
@@ -1646,12 +1463,9 @@ tr.clickable:hover .text-faint {
     max-width: 100%;
     padding: 1.75rem 1.5rem;
     background: var(--bg-panel);
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-strong);
     border-radius: var(--radius-lg);
-    box-shadow: var(--shadow-lg);
 }
-
-/* --- Сообщения: показывается только подходящее состоянию ----------------- */
 
 .reconnect-state {
     display: none;
@@ -1673,14 +1487,11 @@ tr.clickable:hover .text-faint {
     color: var(--text);
 }
 
-/* Счётчик секунд — моноширинный, чтобы цифры не «дёргались». */
 #components-seconds-to-next-attempt {
     font-family: var(--font-mono);
     color: var(--accent-hover);
     font-weight: 600;
 }
-
-/* --- Кнопки -------------------------------------------------------------- */
 
 .reconnect-actions {
     display: flex;
@@ -1707,17 +1518,10 @@ tr.clickable:hover .text-faint {
     color: #06101f;
 }
 
-#components-reconnect-modal button:active {
-    background: #2f74d8;
-    color: #06101f;
-}
-
 #components-reconnect-modal button:focus-visible {
     outline: 2px solid var(--accent-hover);
     outline-offset: 2px;
 }
-
-/* --- Круговой индикатор ожидания ---------------------------------------- */
 
 .reconnect-spinner {
     position: relative;
@@ -1748,25 +1552,19 @@ tr.clickable:hover .text-faint {
     100% { top: 0;    left: 0;    width: 64px; height: 64px; opacity: 0; }
 }
 
-
 /* ==========================================================================
-   22. Панель подробностей события (выезжает справа)
+   20. Панель подробностей события (выезжает справа)
 
    Открывается поверх содержимого, когда оператор щёлкает по строке ленты
-   событий, и показывает всё, что известно о записи.
-
-   ПОЧЕМУ ПАНЕЛЬ, А НЕ РАСКРЫТИЕ СТРОКИ. Лента перерисовывается по таймеру
-   каждые 3 секунды. Раскрытая строка при каждой перерисовке закрывалась бы,
-   и оператор не успевал бы прочитать подробности. Панель живёт ВНЕ
-   обновляемого фрагмента, поэтому перерисовка ленты её не затрагивает.
+   событий. Живёт ВНЕ обновляемого фрагмента, поэтому перерисовка ленты
+   каждые 3 секунды её не затрагивает и не закрывает.
    ========================================================================== */
 
-/* Затемнение фона. Перехватывает щелчок: нажатие мимо панели закрывает её. */
 .drawer-backdrop {
     position: fixed;
     inset: 0;
     z-index: 1200;
-    background: rgba(4, 7, 12, 0.62);
+    background: rgba(4, 6, 10, 0.65);
     backdrop-filter: blur(2px);
     opacity: 0;
     visibility: hidden;
@@ -1778,8 +1576,6 @@ tr.clickable:hover .text-faint {
     visibility: visible;
 }
 
-/* Сама панель. Выезжает справа за счёт сдвига, а не изменения ширины:
-   так браузер выполняет только смещение, и анимация не дёргается. */
 .drawer {
     position: fixed;
     top: 0;
@@ -1791,11 +1587,10 @@ tr.clickable:hover .text-faint {
     flex-direction: column;
     background: var(--bg-panel);
     border-left: 1px solid var(--border-strong);
-    box-shadow: -18px 0 48px rgba(0, 0, 0, 0.55);
     transform: translateX(100%);
     visibility: hidden;
-    transition: transform 0.22s cubic-bezier(0.32, 0.72, 0, 1),
-                visibility 0.22s ease;
+    transition: transform 0.2s cubic-bezier(0.32, 0.72, 0, 1),
+                visibility 0.2s ease;
 }
 
 .drawer.open {
@@ -1843,14 +1638,12 @@ tr.clickable:hover .text-faint {
     padding: 1rem 1.1rem 2rem;
 }
 
-/* Сообщение события — главное, что видит оператор, поэтому вынесено
-   отдельным блоком, а не строкой в списке. */
 .drawer-message {
     padding: 0.8rem 0.9rem;
     margin-bottom: 1.1rem;
     background: var(--bg-inset);
     border: 1px solid var(--border);
-    border-left: 3px solid var(--accent);
+    border-left: 2px solid var(--accent);
     border-radius: var(--radius-sm);
     font-size: 13.5px;
     line-height: 1.6;
@@ -1871,22 +1664,15 @@ tr.clickable:hover .text-faint {
     border-bottom: 1px solid var(--border-subtle);
     font-size: 11.5px;
     font-weight: 600;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
     color: var(--text-muted);
 }
 
-/* Пояснение к разделу: почему значения показаны именно так. */
 .drawer-hint {
     font-size: 10.5px;
     font-weight: 500;
-    letter-spacing: 0;
-    text-transform: none;
     color: var(--text-faint);
 }
 
-/* Свёрнутый блок исходных полей: у события входа в систему их больше
-   тридцати, и развёрнутыми они занимают весь экран. */
 .drawer-details {
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
@@ -1928,9 +1714,6 @@ tr.clickable:hover .text-faint {
     color: var(--text-muted);
 }
 
-/* Строка ленты, открывающая панель. Вид кликабельных строк наследуется,
-   но подсвечивается иначе: у тех переход на другую страницу, у этой —
-   открытие панели поверх текущей. */
 tr.row-openable {
     cursor: pointer;
 }
@@ -1939,15 +1722,119 @@ tr.row-openable:hover td {
     background: var(--bg-hover);
 }
 
-/* Клавиатурный фокус: панель обязана открываться и без мыши. */
 tr.row-openable:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: -2px;
 }
 
-/* При открытой панели прокрутка страницы блокируется, чтобы не
-   прокручивалось содержимое за затемнением. */
 body.drawer-open {
     overflow: hidden;
 }
 
+/* ==========================================================================
+   21. Раскрытая строка (используется в событиях, узлах, реагировании)
+   ========================================================================== */
+
+.event-detail {
+    background: var(--bg-inset);
+    padding: 0 !important;
+}
+
+.detail-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+    padding: 0.7rem 1rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-panel);
+}
+
+.code-block {
+    margin: 0;
+    padding: 0.7rem 0.85rem;
+    background: var(--bg-base);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    overflow-x: auto;
+    max-height: 340px;
+    overflow-y: auto;
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    line-height: 1.6;
+    color: var(--text-secondary);
+    white-space: pre-wrap;
+    word-break: break-word;
+    tab-size: 2;
+}
+
+.btn-outline:disabled,
+.btn-ghost:disabled {
+    opacity: 0.75;
+    cursor: default;
+}
+
+.btn .icon + span,
+.btn span + .icon {
+    margin-left: 0.15rem;
+}
+
+tr.clickable:hover + tr .event-detail,
+tr .event-detail:hover {
+    background: var(--bg-inset);
+}
+
+tr.clickable {
+    cursor: pointer;
+}
+
+tr.clickable:hover td {
+    background: var(--bg-inset);
+}
+
+tr.clickable td:first-child {
+    position: relative;
+}
+
+tr.clickable:hover .text-faint {
+    color: var(--accent);
+}
+
+/* ==========================================================================
+   22. Страницы ошибок
+   ========================================================================== */
+
+.error-page {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 0.5rem;
+    min-height: 60vh;
+    padding: 2rem;
+}
+
+.error-code {
+    font-family: var(--font-mono);
+    font-size: 68px;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: -0.02em;
+    color: var(--text-faint);
+}
+
+.error-title {
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--text);
+    margin: 0;
+}
+
+.error-text {
+    font-size: 13.5px;
+    color: var(--text-muted);
+    max-width: 520px;
+    line-height: 1.6;
+    margin: 0;
+}
