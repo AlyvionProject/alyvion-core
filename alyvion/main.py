@@ -43,14 +43,44 @@ from .gateway import registry, serve  # noqa: F401  (registry реэкспорт
 #  поэтому события видно в хронологическом порядке. В .NET-версии это были
 #  два независимых журнала в разных консолях.
 # ---------------------------------------------------------------------------
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s  %(levelname)-7s  %(name)-14s  %(message)s",
-    datefmt="%H:%M:%S",
-    stream=sys.stdout,
+class ColoredFormatter(logging.Formatter):
+    COLORS = {
+        logging.DEBUG: "\033[90m",      # Серый
+        logging.INFO: "\033[32m",       # Зелёный
+        logging.WARNING: "\033[33m",    # Жёлтый
+        logging.ERROR: "\033[31m",      # Красный
+        logging.CRITICAL: "\033[1;31m", # Ярко-красный
+    }
+
+    TIME_COLOR = "\033[36m"  # Голубой
+    RESET = "\033[0m"
+
+    def format(self, record):
+        level_color = self.COLORS.get(record.levelno, "")
+
+        time = self.formatTime(record, self.datefmt)
+
+        return (
+            f"{self.TIME_COLOR}{time}{self.RESET}  "
+            f"{level_color}{record.levelname:<7}{self.RESET}  "
+            f"{record.name:<14}  "
+            f"{record.getMessage()}"
+        )
+
+
+handler = logging.StreamHandler(sys.stdout)
+
+handler.setFormatter(
+    ColoredFormatter(
+        datefmt="%H:%M:%S"
+    )
 )
 
-# Убираем шум от служебных журналов uvicorn: важны только предупреждения.
+logging.basicConfig(
+    level=logging.INFO,
+    handlers=[handler],
+)
+
 logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
 
 log = logging.getLogger("core")
