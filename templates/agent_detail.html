@@ -6,11 +6,21 @@
 <div class="page-header">
     <div class="page-header-text">
         <h1 class="page-title">{{ agent.hostname or agent.agent_id }}</h1>
-        <p class="page-subtitle">
+        <p class="page-subtitle node-meta">
             <span class="cell-mono">{{ agent.agent_id }}</span>
-            · {{ agent.os_family }} {{ agent.os_version }}
-            {% if agent.kernel_version %}· ядро {{ agent.kernel_version }}{% endif %}
-            {% if agent.architecture %}· {{ agent.architecture }}{% endif %}
+            <span>
+                {% if agent.os_version %}
+                    {% if agent.os_family and agent.os_family.lower() not in agent.os_version.lower() %}
+                        {{ agent.os_family }} {{ agent.os_version }}
+                    {% else %}
+                        {{ agent.os_version }}
+                    {% endif %}
+                {% else %}
+                    {{ agent.os_family or '—' }}
+                {% endif %}
+            </span>
+            {% if agent.kernel_version %}<span>ядро {{ agent.kernel_version }}</span>{% endif %}
+            {% if agent.architecture %}<span>{{ agent.architecture }}</span>{% endif %}
         </p>
     </div>
     <div class="page-actions">

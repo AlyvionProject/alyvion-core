@@ -365,7 +365,7 @@ def main() -> int:
     page = client.get("/").text
     for needle, title in (
         ("ALYVION", "фирменный знак"),
-        ("alvion.css", "таблица стилей"),
+        ("alyvion.css", "таблица стилей"),
         ("htmx.min.js", "библиотека htmx"),
         ("app-sidebar", "боковое меню"),
         ("app-topbar", "верхняя панель"),
@@ -375,6 +375,13 @@ def main() -> int:
         else:
             bad += 1
             print(f"  [ОШИБКА] {title}: не найдено {needle!r}")
+
+    css = client.get("/static/alyvion.css")
+    if css.status_code == 200 and "IBM Plex Sans" in css.text:
+        print("  [OK]   шрифт IBM Plex Sans")
+    else:
+        bad += 1
+        print("  [ОШИБКА] в таблице стилей нет IBM Plex Sans")
 
     print()
     if bad:

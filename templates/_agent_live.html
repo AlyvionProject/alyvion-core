@@ -1,10 +1,9 @@
 {# =============================================================
    _agent_live.html — динамическая часть карточки узла.
-   Обновляется через htmx. Здесь только те области, которые
-   реально меняются: ресурсы, сведения, события, процессы.
+   Обновляется через htmx. Здесь только то, что меняется:
+   ресурсы, идентификация, события, процессы.
    ============================================================= #}
 
-{# ---------- вычисляемые значения ---------- #}
 {% set swap_p = (agent.swap_used_kb or 0) / agent.swap_total_kb * 100 if agent.swap_total_kb else 0 %}
 {% macro size(kb) -%}
     {%- if kb is none -%}—
@@ -17,19 +16,35 @@
                if agent.memory_total_kb else 0 %}
 {% set dsk_p = (agent.disk_used_kb or 0) / agent.disk_total_kb * 100
                if agent.disk_total_kb else 0 %}
+{% set collectors = (agent.collectors or '').split(',')
+                    | map('trim') | reject('equalto', '') | list %}
+{% set capabilities = (agent.capabilities or '').split(',')
+                      | map('trim') | reject('equalto', '') | list %}
+{% set addresses = (agent.ip_addresses or '').split(',')
+                   | map('trim') | reject('equalto', '') | list %}
+
+{% macro moment(value) -%}
+    {%- if not value -%}—
+    {%- else -%}
+        {%- set raw = value.replace('T', ' ').replace('Z', '')[:19] -%}
+        {%- if raw | length >= 19 -%}
+            {{ raw[8:10] }}.{{ raw[5:7] }}.{{ raw[0:4] }} {{ raw[11:19] }}
+        {%- else -%}{{ raw }}{%- endif -%}
+    {%- endif -%}
+{%- endmacro %}
 
 {% macro tone(p) -%}
     {%- if p >= 90 -%}bad{%- elif p >= 75 -%}warn{%- else -%}ok{%- endif -%}
 {%- endmacro %}
 
 {% macro icon(name) -%}
-<svg class="node-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+<svg class="node-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
 {% if name == 'Процессор' %}
     <rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 9h6v6H9zM9 3v3m6-3v3M9 18v3m6-3v3M3 9h3m-3 6h3m12-6h3m-3 6h3"/>
 {% elif name == 'Память' %}
-    <rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10v4m5-4v4m5-4v4M7 18v3m5-3v3m5-3v3"/>
-{% elif name in ['Диск', 'Свободно на диске'] %}
-    <path d="m3 14 3-9h12l3 9"/><rect x="3" y="14" width="18" height="6" rx="2"/><path d="M16 17h.01M18 17h.01"/>
+    <rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10v4m5-4v4m5-4v4"/>
+{% elif name == 'Диск' %}
+    <path d="m3 14 3-9h12l3 9"/><rect x="3" y="14" width="18" height="6" rx="2"/><path d="M16 17h.01"/>
 {% elif name == 'Время работы' %}
     <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
 {% elif name == 'Подкачка' %}
@@ -38,14 +53,8 @@
     <path d="M12 3v12m-4-4 4 4 4-4M4 16v5h16v-5"/>
 {% elif name == 'Сеть (отдано)' %}
     <path d="M12 15V3m-4 4 4-4 4 4M4 16v5h16v-5"/>
-{% elif name == 'Платформа' %}
-    <rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v4m-4 0h8"/>
-{% elif name == 'Сборщики событий' %}
-    <path d="M3 4h18l-7 8v6l-4 2v-8L3 4z"/>
-{% elif name == 'Действия реагирования' %}
-    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/>
-{% elif name == 'Сеть' %}
-    <rect x="9" y="3" width="6" height="5" rx="1"/><path d="M12 8v5M5 17v-4h14v4"/><rect x="2" y="17" width="6" height="4" rx="1"/><rect x="16" y="17" width="6" height="4" rx="1"/>
+{% elif name == 'Свободно' %}
+    <path d="m3 14 3-9h12l3 9"/><rect x="3" y="14" width="18" height="6" rx="2"/>
 {% else %}
     <rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v4m-4 0h8"/>
 {% endif %}
@@ -59,17 +68,17 @@
             <span class="stat-icon">{{ icon(label) }}</span>
         </div>
         <div class="stat-value">{{ value }}</div>
-        {% if percent is not none %}
-            <div class="stat-bar">
+        <div class="stat-bar{% if percent is none %} is-empty{% endif %}">
+            {% if percent is not none %}
                 <div class="stat-bar-fill tone-{{ tone(percent) }}"
                      style="width: {{ [percent, 100] | min | round(1) }}%"></div>
-            </div>
-        {% endif %}
+            {% endif %}
+        </div>
         <div class="stat-foot">{{ foot }}</div>
     </div>
 {% endmacro %}
 
-{# ================= Ресурсы ================= #}
+{# ================= Ресурсы: одна сетка 4×2, одинаковая высота плиток ================= #}
 <div class="stat-grid node-stat-grid">
     {{ stat(
         "Процессор",
@@ -77,77 +86,60 @@
         "ядер: %s"|format(agent.cpu_cores or '—'),
         "accent", cpu
     ) }}
-
     {{ stat(
         "Память",
         ("%.0f%%"|format(mem_p)) if agent.memory_total_kb else "—",
-        "%.1f ГБ из %.1f ГБ"|format(
-            (agent.memory_used_kb or 0) / 1048576,
-            (agent.memory_total_kb or 0) / 1048576
-        ),
+        size(agent.memory_used_kb) ~ " из " ~ size(agent.memory_total_kb),
         "cyan", mem_p if agent.memory_total_kb else None
     ) }}
-
     {{ stat(
         "Диск",
         ("%.0f%%"|format(dsk_p)) if agent.disk_total_kb else "—",
-        "%.1f ГБ из %.1f ГБ"|format(
-            (agent.disk_used_kb or 0) / 1048576,
-            (agent.disk_total_kb or 0) / 1048576
-        ),
+        size(agent.disk_used_kb) ~ " из " ~ size(agent.disk_total_kb),
         "violet", dsk_p if agent.disk_total_kb else None
     ) }}
-
     {{ stat(
         "Время работы",
         "%.1f ч"|format((agent.uptime_secs or 0) / 3600),
         "процессов: %s"|format(agent.process_count or 0),
         "st-online"
     ) }}
-</div>
-
-{# ---------- Вторая строка показателей: swap, сеть, события ---------- #}
-<div class="stat-grid node-stat-grid mt-1">
     {{ stat(
         "Подкачка",
         ("%.0f%%"|format(swap_p)) if agent.swap_total_kb else "—",
-        ((size(agent.swap_used_kb) ~ " из " ~ size(agent.swap_total_kb))
-         if agent.swap_total_kb else "swap не обнаружен"),
+        (size(agent.swap_used_kb) ~ " из " ~ size(agent.swap_total_kb))
+         if agent.swap_total_kb else "не используется",
         "sev-medium", swap_p if agent.swap_total_kb else None
     ) }}
-
     {{ stat(
         "Сеть (принято)",
         size(agent.net_rx_kb),
-        "с момента загрузки узла",
+        "с момента загрузки",
         "cyan"
     ) }}
-
     {{ stat(
         "Сеть (отдано)",
         size(agent.net_tx_kb),
-        "с момента загрузки узла",
+        "с момента загрузки",
         "violet"
     ) }}
-
     {{ stat(
-        "Свободно на диске",
+        "Свободно",
         size((agent.disk_total_kb or 0) - (agent.disk_used_kb or 0))
             if agent.disk_total_kb else "—",
-        ("занято %.1f ГБ"|format((agent.disk_used_kb or 0) / 1048576))
-            if agent.disk_total_kb else "нет данных",
+        "на диске",
         "accent"
     ) }}
 </div>
 
-{# ---------- строка «свежесть данных» ---------- #}
-<div class="text-muted text-xs mt-1 mb-3 live-stamp">
+<div class="live-stamp text-muted text-xs mt-2 mb-3">
     <span class="dot dot-{{ 'ok' if agent.last_telemetry_at else 'warn' }}"></span>
-    Последняя телеметрия: <strong>{{ agent.last_telemetry_at or 'ещё не поступала' }}</strong>
-    · обновлено {{ now }}
+    Последняя телеметрия:
+    <strong>{{ moment(agent.last_telemetry_at) }}</strong>
+    · снимок обновлён {{ now }}
 </div>
 
-{# ---------- Полоса нагрузки ЦП за 1 / 5 / 15 минут ---------- #}
+{# ---------- Нагрузка: три одинаковые колонки, не сырой текст ---------- #}
 {% if agent.load_avg_1 %}
     {% set la1 = agent.load_avg_1 %}
     {% set la5 = agent.load_avg_5 or 0 %}
@@ -155,259 +147,149 @@
     {% set cores = agent.cpu_cores or 1 %}
     <div class="load-strip mb-3">
         <div class="load-strip-head">
-            <span class="stat-label">Нагрузка (load average)</span>
-            <span class="text-muted text-xs cell-mono">
-                за 1 мин {{ '%.2f'|format(la1) }}
-                · 5 мин {{ '%.2f'|format(la5) }}
-                · 15 мин {{ '%.2f'|format(la15) }}
-                · норма ≤ {{ cores }}
-            </span>
+            <span class="stat-label">Средняя нагрузка</span>
+            <span class="text-muted text-xs">норма — не выше числа ядер ({{ cores }})</span>
         </div>
         <div class="load-strip-body">
+            {% for label, value in [("1 мин", la1), ("5 мин", la5), ("15 мин", la15)] %}
             <div class="load-cell">
                 <div class="load-cell-top">
-                    <span>1 мин</span>
-                    <span class="cell-mono tone-{{ tone(la1 / cores * 100) }}">{{ '%.2f'|format(la1) }}</span>
+                    <span>{{ label }}</span>
+                    <span class="cell-mono tone-{{ tone(value / cores * 100) }}">{{ '%.2f'|format(value) }}</span>
                 </div>
                 <div class="load-meter">
-                    <div class="load-meter-fill tone-{{ tone(la1 / cores * 100) }}"
-                         style="width: {{ [la1 / cores * 100, 100] | min | round(1) }}%"></div>
+                    <div class="load-meter-fill tone-{{ tone(value / cores * 100) }}"
+                         style="width: {{ [value / cores * 100, 100] | min | round(1) }}%"></div>
                 </div>
-                <div class="load-ticks"><i style="left: 50%"></i><i style="left: 75%"></i></div>
             </div>
-            <div class="load-cell">
-                <div class="load-cell-top">
-                    <span>5 мин</span>
-                    <span class="cell-mono tone-{{ tone(la5 / cores * 100) }}">{{ '%.2f'|format(la5) }}</span>
-                </div>
-                <div class="load-meter">
-                    <div class="load-meter-fill tone-{{ tone(la5 / cores * 100) }}"
-                         style="width: {{ [la5 / cores * 100, 100] | min | round(1) }}%"></div>
-                </div>
-                <div class="load-ticks"><i style="left: 50%"></i><i style="left: 75%"></i></div>
-            </div>
-            <div class="load-cell">
-                <div class="load-cell-top">
-                    <span>15 мин</span>
-                    <span class="cell-mono tone-{{ tone(la15 / cores * 100) }}">{{ '%.2f'|format(la15) }}</span>
-                </div>
-                <div class="load-meter">
-                    <div class="load-meter-fill tone-{{ tone(la15 / cores * 100) }}"
-                         style="width: {{ [la15 / cores * 100, 100] | min | round(1) }}%"></div>
-                </div>
-                <div class="load-ticks"><i style="left: 50%"></i><i style="left: 75%"></i></div>
-            </div>
+            {% endfor %}
         </div>
     </div>
 {% endif %}
 
-<div class="grid grid-2">
-
-    {# ================= Сведения об узле ================= #}
-    <section class="panel">
-        <div class="panel-header">
-            <span class="panel-title">
-                <span class="dot dot-{{ 'ok' if agent.status == 'online' else 'warn' }}"></span>
-                Сведения
-            </span>
-        </div>
-        <div class="panel-body">
-            <div class="kv kv-grid">
-                <div class="kv-tight">
-                    <span class="text-muted">Идентификатор</span>
-                    <span class="cell-mono text-sm">{{ agent.agent_id }}</span>
-                </div>
-                <div class="kv-tight">
-                    <span class="text-muted">Версия агента</span>
-                    <span class="cell-mono">{{ agent.agent_version or '—' }}</span>
-                </div>
-                <div class="kv-tight">
-                    <span class="text-muted">Первое появление</span>
-                    <span class="cell-mono text-sm">{{ agent.first_seen }}</span>
-                </div>
-                <div class="kv-tight">
-                    <span class="text-muted">Последняя связь</span>
-                    <span class="cell-mono text-sm">{{ agent.last_seen }}</span>
-                </div>
-                <div class="kv-tight">
-                    <span class="text-muted">Состояние</span>
-                    <span><span class="badge {{ badge_class(agent.status) }}">{{ agent.status }}</span></span>
-                </div>
-                <div class="kv-tight">
-                    <span class="text-muted">Процессов</span>
-                    <span class="cell-mono">{{ agent.process_count or 0 }}</span>
-                </div>
+{# ================= Идентификация: без повторной телеметрии ================= #}
+<section class="panel">
+    <div class="panel-header">
+        <span class="panel-title">Узел</span>
+    </div>
+    <div class="panel-body">
+        <div class="identity-grid">
+            <div class="identity-item">
+                <span class="identity-key">Идентификатор</span>
+                <span class="identity-val cell-mono">{{ agent.agent_id }}</span>
             </div>
-
-            <div class="kv-group">
-                <span class="kv-group-title">{{ icon('Сеть') }} Сеть</span>
-                <div class="kv kv-grid">
-                    <div class="kv-tight">
-                        <span class="text-muted">Принято</span>
-                        <span class="cell-mono">{{ size(agent.net_rx_kb) }} <span class="text-muted">с загрузки</span></span>
-                    </div>
-                    <div class="kv-tight">
-                        <span class="text-muted">Отдано</span>
-                        <span class="cell-mono">{{ size(agent.net_tx_kb) }} <span class="text-muted">с загрузки</span></span>
-                    </div>
-                    <div class="kv-tight">
-                        <span class="text-muted">Адреса</span>
-                        <span class="cell-mono text-sm">{{ agent.ip_addresses or '—' }}</span>
-                    </div>
-                </div>
+            <div class="identity-item">
+                <span class="identity-key">Версия агента</span>
+                <span class="identity-val cell-mono">{{ agent.agent_version or '—' }}</span>
             </div>
-
-            <div class="kv-group">
-                <span class="kv-group-title">{{ icon('Платформа') }} Платформа</span>
-                <div class="kv kv-grid">
-                    <div class="kv-tight">
-                        <span class="text-muted">Система</span>
-                        <span class="cell-mono text-sm">{{ agent.os_version or '—' }}</span>
-                    </div>
-                    <div class="kv-tight">
-                        <span class="text-muted">Ядро</span>
-                        <span class="cell-mono text-sm">{{ agent.kernel_version or '—' }}</span>
-                    </div>
-                    <div class="kv-tight">
-                        <span class="text-muted">Архитектура</span>
-                        <span class="cell-mono">{{ agent.architecture or '—' }}</span>
-                    </div>
-                    <div class="kv-tight">
-                        <span class="text-muted">Семейство ОС</span>
-                        <span class="cell-mono">{{ agent.os_family or '—' }}</span>
-                    </div>
-                </div>
+            <div class="identity-item">
+                <span class="identity-key">Первое появление</span>
+                <span class="identity-val cell-mono">{{ moment(agent.first_seen) }}</span>
             </div>
-
-            <div class="kv-group">
-                <span class="kv-group-title">{{ icon('Память') }} Память</span>
-                <div class="kv kv-grid">
-                    <div class="kv-tight">
-                        <span class="text-muted">ОЗУ</span>
-                        <span class="cell-mono">{{ size(agent.memory_used_kb) }} из {{ size(agent.memory_total_kb) }}</span>
-                    </div>
-                    <div class="kv-tight">
-                        <span class="text-muted">Подкачка</span>
-                        <span class="cell-mono">
-                            {% if agent.swap_total_kb %}
-                                {{ size(agent.swap_used_kb) }} из {{ size(agent.swap_total_kb) }}
-                            {% else %}нет{% endif %}
-                        </span>
-                    </div>
-                </div>
+            <div class="identity-item">
+                <span class="identity-key">Последняя связь</span>
+                <span class="identity-val cell-mono">{{ moment(agent.last_seen) }}</span>
             </div>
-
-            <div class="kv-group">
-                <span class="kv-group-title">{{ icon('Диск') }} Диск</span>
-                <div class="kv kv-grid">
-                    <div class="kv-tight">
-                        <span class="text-muted">Занято</span>
-                        <span class="cell-mono">{{ size(agent.disk_used_kb) }} из {{ size(agent.disk_total_kb) }}</span>
-                    </div>
-                    <div class="kv-tight">
-                        <span class="text-muted">Свободно</span>
-                        <span class="cell-mono">
-                            {% if agent.disk_total_kb %}
-                                {{ size(agent.disk_total_kb - agent.disk_used_kb) }}
-                                <span class="text-muted">({{ "%.0f%%" | format(dsk_p) }})</span>
-                            {% else %}нет данных{% endif %}
-                        </span>
-                    </div>
-                </div>
-            </div>
-
-            <div class="mt-3">
-                <span class="stat-label">{{ icon('Сборщики событий') }} Сборщики событий</span>
-                <div class="chip-list mt-1">
-                    {% for c in (agent.collectors or '').split(',') %}
-                        {% if c.strip() %}<span class="chip">{{ c.strip() }}</span>{% endif %}
+            <div class="identity-item identity-span">
+                <span class="identity-key">Адреса</span>
+                <span class="chip-list">
+                    {% for ip in addresses %}
+                        <span class="chip mono">{{ ip }}</span>
                     {% else %}
-                        <span class="text-muted text-sm">не объявлены</span>
+                        <span class="text-muted">нет</span>
                     {% endfor %}
-                </div>
+                </span>
             </div>
-
-            <div class="mt-3">
-                <span class="stat-label">{{ icon('Действия реагирования') }} Доступные действия реагирования</span>
-                <div class="chip-list mt-1">
-                    {% for c in (agent.capabilities or '').split(',') %}
-                        {% if c.strip() %}
-                            <span class="chip chip-accent">{{ action_label(c.strip()) }}</span>
-                        {% endif %}
+            <div class="identity-item identity-span">
+                <span class="identity-key">Сборщики событий</span>
+                <span class="chip-list">
+                    {% for c in collectors %}
+                        <span class="chip">{{ c }}</span>
+                    {% else %}
+                        <span class="text-muted">не объявлены</span>
                     {% endfor %}
-                </div>
-                {% if not agent.capabilities %}
-                    <span class="text-muted text-sm">
-                        Узел не объявил ни одного действия — команды
-                        реагирования ему выдать нельзя.
-                    </span>
-                {% endif %}
+                </span>
+            </div>
+            <div class="identity-item identity-span">
+                <span class="identity-key">Действия реагирования</span>
+                <span class="chip-list">
+                    {% for c in capabilities %}
+                        <span class="chip chip-accent">{{ action_label(c) }}</span>
+                    {% else %}
+                        <span class="text-muted">узел не объявил действий — команды выдать нельзя</span>
+                    {% endfor %}
+                </span>
             </div>
         </div>
-    </section>
+    </div>
+</section>
 
-    {# ================= Последние события ================= #}
-    <section class="panel">
-        <div class="panel-header">
-            <span class="panel-title">
-                <span class="dot dot-info"></span>
-                Последние события узла
-            </span>
-            <div class="panel-header-actions">
-                <span class="text-muted text-sm">{{ events | length }}</span>
-            </div>
+{# ================= События на всю ширину — сообщения читаются ================= #}
+<section class="panel">
+    <div class="panel-header">
+        <span class="panel-title">Последние события узла</span>
+        <div class="panel-header-actions">
+            <span class="text-muted text-sm">{{ events | length }}</span>
+            <a class="text-sm" href="/events?agent={{ agent.agent_id | urlencode }}">все события</a>
         </div>
-        <div class="table-wrap">
-            <table class="data">
-                <thead>
-                    <tr>
-                        <th>Время</th>
-                        <th>Серьёзность</th>
-                        <th>Сообщение</th>
-                    </tr>
-                </thead>
-                <tbody>
-                {% for e in events %}
-                    <tr>
-                        <td class="cell-nowrap cell-mono text-xs">{{ e.timestamp[11:19] }}</td>
-                        <td><span class="badge {{ badge_class(e.severity) }}">{{ e.severity }}</span></td>
-                        <td class="cell-truncate" title="{{ e.message }}">{{ e.message }}</td>
-                    </tr>
-                {% else %}
-                    <tr>
-                        <td colspan="3">
-                            <div class="empty">
-                                <span class="empty-title">Событий нет</span>
-                                <span class="empty-text">
-                                    Узел не присылал событий информационной
-                                    безопасности. На Windows их сбор
-                                    не реализован — узел присылает только
-                                    телеметрию и процессы.
-                                </span>
-                            </div>
-                        </td>
-                    </tr>
-                {% endfor %}
-                </tbody>
-            </table>
-        </div>
-    </section>
-</div>
+    </div>
+    <div class="table-wrap">
+        <table class="data">
+            <thead>
+                <tr>
+                    <th>Время</th>
+                    <th>Серьёзность</th>
+                    <th>Источник</th>
+                    <th>Сообщение</th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for e in events %}
+                <tr>
+                    <td class="cell-nowrap cell-mono text-xs">{{ moment(e.timestamp) }}</td>
+                    <td><span class="badge {{ badge_class(e.severity) }}">{{ e.severity }}</span></td>
+                    <td class="cell-muted text-xs">{{ e.source or '—' }}</td>
+                    <td class="cell-truncate" title="{{ e.message }}">{{ e.message }}</td>
+                </tr>
+            {% else %}
+                <tr>
+                    <td colspan="4">
+                        <div class="empty">
+                            <span class="empty-title">Событий нет</span>
+                            <span class="empty-text">
+                                {% if agent.os_family == 'windows' %}
+                                    Узел пока не присылал событий информационной безопасности.
+                                    Для канала Security агенту нужны права администратора
+                                    или членство в группе «Читатели журнала событий».
+                                {% else %}
+                                    Узел пока не присылал событий информационной безопасности.
+                                    Если журналы закрыты для чтения, источник будет пуст —
+                                    это видно в списке сборщиков выше.
+                                {% endif %}
+                            </span>
+                        </div>
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
 
 {# ================= Сводка по процессам ================= #}
 {% if processes %}
     {% set top_cpu = processes | sort(attribute='cpu_usage', reverse=true) | list %}
     {% set top_mem = processes | sort(attribute='memory_kb', reverse=true) | list %}
-    {% set users   = processes | map(attribute='username') | reject('equalto', None) | unique | list %}
+    {% set users   = processes | map(attribute='username') | reject('equalto', None) | reject('equalto', '') | unique | list %}
 
-    <div class="grid grid-3 mt-3">
+    <div class="grid grid-3 mt-3 node-mini-grid">
         <section class="panel">
             <div class="panel-header"><span class="panel-title">Топ по ЦП</span></div>
             <div class="panel-body">
                 <ol class="mini-list">
-                    {% for p in top_cpu[:3] %}
+                    {% for p in top_cpu[:5] %}
                         <li>
-                            <span class="cell-strong">{{ p.name }}</span>
+                            <span class="cell-strong mini-name" title="{{ p.name }}">{{ p.name }}</span>
                             <span class="cell-mono text-xs text-muted">#{{ p.pid }}</span>
                             <span class="mini-value">{{ "%.1f%%"|format(p.cpu_usage or 0) }}</span>
                         </li>
@@ -420,9 +302,9 @@
             <div class="panel-header"><span class="panel-title">Топ по памяти</span></div>
             <div class="panel-body">
                 <ol class="mini-list">
-                    {% for p in top_mem[:3] %}
+                    {% for p in top_mem[:5] %}
                         <li>
-                            <span class="cell-strong">{{ p.name }}</span>
+                            <span class="cell-strong mini-name" title="{{ p.name }}">{{ p.name }}</span>
                             <span class="cell-mono text-xs text-muted">#{{ p.pid }}</span>
                             <span class="mini-value">{{ "%.0f МБ"|format((p.memory_kb or 0) / 1024) }}</span>
                         </li>
@@ -432,12 +314,15 @@
         </section>
 
         <section class="panel">
-            <div class="panel-header"><span class="panel-title">Пользователи</span></div>
+            <div class="panel-header"><span class="panel-title">Учётные записи</span></div>
             <div class="panel-body">
                 <div class="chip-list">
-                    {% for u in users[:6] %}<span class="chip">{{ u }}</span>{% endfor %}
-                    {% if users | length > 6 %}
-                        <span class="chip chip-muted">+{{ users | length - 6 }}</span>
+                    {% for u in users[:8] %}<span class="chip">{{ u }}</span>{% endfor %}
+                    {% if users | length > 8 %}
+                        <span class="chip chip-muted">+{{ users | length - 8 }}</span>
+                    {% endif %}
+                    {% if not users %}
+                        <span class="text-muted text-sm">в снимке нет имён</span>
                     {% endif %}
                 </div>
             </div>
@@ -448,10 +333,7 @@
 {# ================= Процессы ================= #}
 <section class="panel mt-3">
     <div class="panel-header">
-        <span class="panel-title">
-            <span class="dot dot-info"></span>
-            Процессы
-        </span>
+        <span class="panel-title">Процессы</span>
         <div class="panel-header-actions">
             <span class="text-muted text-sm">
                 последний снимок: {{ processes | length }}

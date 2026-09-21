@@ -29,7 +29,7 @@ class AlyvionCoreStub:
     """#############################################################################
     Alyvion — протокол взаимодействия Core <-> Agent
     ЕДИНЫЙ ИСТОЧНИК ИСТИНЫ для обеих сторон:
-    * Core  (.NET)  — Alyvion.Core.EventCollector/Protos -> этот файл
+    * Core  (Python) — alyvion-core компилирует этот файл
     * Agent (Rust)  — alyvion-agent/build.rs компилирует этот же файл
     Меняя контракт, правьте ТОЛЬКО этот файл.
 
@@ -65,7 +65,7 @@ class AlyvionCoreServicer:
     """#############################################################################
     Alyvion — протокол взаимодействия Core <-> Agent
     ЕДИНЫЙ ИСТОЧНИК ИСТИНЫ для обеих сторон:
-    * Core  (.NET)  — Alyvion.Core.EventCollector/Protos -> этот файл
+    * Core  (Python) — alyvion-core компилирует этот файл
     * Agent (Rust)  — alyvion-agent/build.rs компилирует этот же файл
     Меняя контракт, правьте ТОЛЬКО этот файл.
 
@@ -116,7 +116,7 @@ class AlyvionCore:
     """#############################################################################
     Alyvion — протокол взаимодействия Core <-> Agent
     ЕДИНЫЙ ИСТОЧНИК ИСТИНЫ для обеих сторон:
-    * Core  (.NET)  — Alyvion.Core.EventCollector/Protos -> этот файл
+    * Core  (Python) — alyvion-core компилирует этот файл
     * Agent (Rust)  — alyvion-agent/build.rs компилирует этот же файл
     Меняя контракт, правьте ТОЛЬКО этот файл.
 

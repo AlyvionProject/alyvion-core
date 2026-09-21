@@ -103,6 +103,25 @@ templates.env.globals["badge_class"] = badge_class
 templates.env.globals["action_label"] = lambda name: store.ACTION_LABELS.get(name, name or "—")
 
 
+def fmt_moment(value: str | None) -> str:
+    """ISO-время из базы в вид, который читается в таблице оператора.
+
+    В хранилище метки лежат как '2026-09-21T15:05:59Z'. Для глаза это
+    хуже, чем '21.09.2026 15:05:59': буква T и суффикс Z — шум протокола,
+    а не данные. Пустое значение даёт тире, чтобы ячейка не схлопывалась.
+    """
+    if not value:
+        return "—"
+    raw = str(value).replace("T", " ").replace("Z", "").strip()[:19]
+    try:
+        return datetime.strptime(raw, "%Y-%m-%d %H:%M:%S").strftime("%d.%m.%Y %H:%M:%S")
+    except ValueError:
+        return raw
+
+
+templates.env.filters["moment"] = fmt_moment
+
+
 def now_clock() -> str:
     """Текущее время в виде ЧЧ:ММ:СС для отметки «данные обновлены».
 

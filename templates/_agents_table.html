@@ -8,6 +8,7 @@
         <thead>
             <tr>
                 <th>Узел</th>
+                <th>Состояние</th>
                 <th>Семейство ОС</th>
                 <th>Версия ядра</th>
                 <th>Архитектура</th>
@@ -15,7 +16,6 @@
                 <th class="cell-right">ЦП</th>
                 <th class="cell-right">Память</th>
                 <th class="cell-right">Процессов</th>
-                <th>Состояние</th>
                 <th>Последняя связь</th>
             </tr>
         </thead>
@@ -26,6 +26,11 @@
                     <div class="cell-strong">{{ a.hostname or a.agent_id }}</div>
                     <div class="text-faint text-xs">{{ a.agent_id }}</div>
                 </td>
+
+                <td>
+                    <span class="badge {{ badge_class(a.status) }}">{{ a.status }}</span>
+                </td>
+
                 <td class="cell-muted">{{ a.os_family }} {{ a.os_version }}</td>
                 <td class="cell-muted cell-mono text-xs">{{ a.kernel_version or '—' }}</td>
                 <td class="cell-muted">{{ a.architecture or '—' }}</td>
@@ -55,10 +60,6 @@
                 </td>
 
                 <td class="cell-right cell-mono">{{ a.process_count }}</td>
-
-                <td>
-                    <span class="badge {{ badge_class(a.status) }}">{{ a.status }}</span>
-                </td>
 
                 <td class="cell-nowrap cell-mono text-xs">
                     {{ a.last_seen[11:19] if a.last_seen else '—' }}

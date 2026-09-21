@@ -1,0 +1,7 @@
+Добавить severity::CRITICAL и категорию защиты
+Связать <Level> Windows с важностью (Critical=1, Error=2)
+Добавить события 41 (Kernel-Power) и 1074 (завершение)
+Добавить канал Windows Defender/Operational
+Сохранять windows_level в поля события
+Написать тесты на всё новое
+Собрать и проверить (cargo test, Windows-таргет, exe)

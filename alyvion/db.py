@@ -324,9 +324,9 @@ def connect() -> Connection:
 
 
 def _detect_foreign_schema() -> str | None:
-    """Проверяет, не лежит ли в базе схема от прежней .NET-версии.
+    """Проверяет, не лежит ли в базе схема прежней версии Core.
 
-    ЗАЧЕМ ЭТА ПРОВЕРКА. Прежняя версия Core хранила данные в том же файле
+    ЗАЧЕМ ЭТА ПРОВЕРКА. Прежняя версия хранила данные в том же файле
     (data/alyvion.db), но с именами в PascalCase: таблица Agents с колонками
     AgentId, Hostname, LastSeen. Наша схема создаёт agents с колонками
     agent_id, hostname, last_seen.
@@ -374,7 +374,7 @@ def init_db() -> None:
             else "база PostgreSQL"
         )
         raise SystemExit(
-            f"\nВ базе ({where}) найдена схема прежней версии Core на .NET:\n"
+            f"\nВ базе ({where}) найдена схема прежней версии Core:\n"
             f"    таблица {legacy!r} с именами колонок в PascalCase.\n"
             "\n"
             "Новая версия использует имена в snake_case, и совместить эти\n"
