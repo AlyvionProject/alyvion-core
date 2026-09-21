@@ -1,73 +1,131 @@
 {#
-    Таблица узлов. Используется и на странице «Узлы», и как фрагмент,
-    который htmx перерисовывает по таймеру. Один шаблон на оба случая —
-    иначе полная страница и обновляемый фрагмент постепенно разошлись бы.
+    Таблица узлов. Один шаблон и для страницы, и для фрагмента htmx —
+    иначе полная страница и автообновление начнут расходиться.
 #}
+
+{% set live = connected_ids if connected_ids is defined else [] %}
+{% set status_ru = {
+    'online': 'на связи',
+    'degraded': 'нестабилен',
+    'offline': 'не на связи',
+    'revoked': 'отозван',
+} %}
+
+{% macro moment(value) -%}
+    {%- if not value -%}—
+    {%- else -%}
+        {%- set raw = value.replace('T', ' ').replace('Z', '')[:19] -%}
+        {%- if raw | length >= 19 -%}
+            {{ raw[8:10] }}.{{ raw[5:7] }}.{{ raw[0:4] }} {{ raw[11:16] }}
+        {%- else -%}{{ raw }}{%- endif -%}
+    {%- endif -%}
+{%- endmacro %}
+
+{% macro os_label(a) -%}
+    {%- set ver = a.os_version.split(' (')[0] if a.os_version else '' -%}
+    {%- if ver -%}
+        {%- if a.os_family and a.os_family.lower() not in ver.lower() -%}
+            {{ a.os_family }} {{ ver }}
+        {%- else -%}
+            {{ ver }}
+        {%- endif -%}
+    {%- else -%}
+        {{ a.os_family or '—' }}
+    {%- endif -%}
+{%- endmacro %}
+
+{% macro tone(p) -%}
+    {%- if p >= 90 -%}crit{%- elif p >= 75 -%}warn{%- else -%}ok{%- endif -%}
+{%- endmacro %}
+
+{% macro res_line(label, percent) %}
+    {% set p = percent if percent is not none else None %}
+    <div class="res-line">
+        <span class="res-key">{{ label }}</span>
+        <span class="meter" style="width:112px">
+            {% if p is not none %}
+                <span class="meter-fill {{ tone(p) }}"
+                      style="display:block;width: {{ [p, 100] | min }}%"></span>
+            {% endif %}
+        </span>
+        <span class="res-val cell-mono">
+            {% if p is not none %}{{ "%.0f"|format(p) }}%{% else %}—{% endif %}
+        </span>
+    </div>
+{% endmacro %}
+
 <div class="table-wrap">
-    <table class="data">
+    <table class="data agents-table">
         <thead>
             <tr>
                 <th>Узел</th>
                 <th>Состояние</th>
-                <th>Семейство ОС</th>
-                <th>Версия ядра</th>
-                <th>Архитектура</th>
+                <th>Система</th>
                 <th>Адреса</th>
-                <th class="cell-right">ЦП</th>
-                <th class="cell-right">Память</th>
+                <th>Нагрузка</th>
                 <th class="cell-right">Процессов</th>
                 <th>Последняя связь</th>
             </tr>
         </thead>
         <tbody>
         {% for a in agents %}
-            <tr class="clickable" onclick="location.href='/agents/{{ a.agent_id }}'">
+            {% set cpu = a.cpu_usage_percent or 0 %}
+            {% set cpu_p = (cpu / a.cpu_cores) if (a.cpu_cores and cpu > 100) else cpu %}
+            {% set mem_p = ((a.memory_used_kb or 0) / a.memory_total_kb * 100)
+                           if a.memory_total_kb else None %}
+            {% set ips = (a.ip_addresses or '').split(',')
+                         | map('trim') | reject('equalto', '') | list %}
+            {% set on_channel = a.agent_id in live %}
+            <tr class="clickable agent-row agent-row-{{ a.status }}"
+                onclick="location.href='/agents/{{ a.agent_id }}'">
                 <td>
-                    <div class="cell-strong">{{ a.hostname or a.agent_id }}</div>
-                    <div class="text-faint text-xs">{{ a.agent_id }}</div>
-                </td>
-
-                <td>
-                    <span class="badge {{ badge_class(a.status) }}">{{ a.status }}</span>
-                </td>
-
-                <td class="cell-muted">{{ a.os_family }} {{ a.os_version }}</td>
-                <td class="cell-muted cell-mono text-xs">{{ a.kernel_version or '—' }}</td>
-                <td class="cell-muted">{{ a.architecture or '—' }}</td>
-                <td class="cell-muted cell-mono text-xs">{{ a.ip_addresses or '—' }}</td>
-
-                {# Полоса заполнения показывает долю использования:
-                   число рядом читается, но сравнить узлы глазами быстрее
-                   по полосе. #}
-                <td class="cell-right">
-                    <div class="meter-row">
-                        <span class="meter-row-value cell-mono">
-                            {{ "%.0f"|format(a.cpu_usage_percent or 0) }}%
-                        </span>
-                        <span class="meter">
-                            <span class="meter-fill"
-                                  style="width: {{ [a.cpu_usage_percent or 0, 100] | min }}%"></span>
-                        </span>
+                    <div class="agent-cell">
+                        <span class="dot dot-{{ 'ok' if on_channel else ('warn' if a.status == 'degraded' else 'off') }}"
+                              title="{{ 'канал открыт' if on_channel else 'канала нет' }}"></span>
+                        <div class="agent-idblock">
+                            <div class="cell-strong">{{ a.hostname or a.agent_id }}</div>
+                            <div class="text-faint text-xs cell-mono">{{ a.agent_id }}</div>
+                        </div>
                     </div>
                 </td>
-
-                <td class="cell-right cell-mono">
-                    {% if a.memory_total_kb %}
-                        {{ "%.0f"|format((a.memory_used_kb or 0) / a.memory_total_kb * 100) }}%
-                    {% else %}
-                        —
-                    {% endif %}
+                <td>
+                    <span class="badge {{ badge_class(a.status) }}">
+                        {{ status_ru.get(a.status, a.status) }}
+                    </span>
                 </td>
-
-                <td class="cell-right cell-mono">{{ a.process_count }}</td>
-
-                <td class="cell-nowrap cell-mono text-xs">
-                    {{ a.last_seen[11:19] if a.last_seen else '—' }}
+                <td>
+                    <div class="agent-os" title="{{ os_label(a) }}">{{ os_label(a) }}</div>
+                    <div class="text-faint text-xs">
+                        {{ a.architecture or '—' }}
+                        {% if a.kernel_version %}
+                            · {{ a.kernel_version }}
+                        {% endif %}
+                    </div>
                 </td>
+                <td>
+                    <div class="chip-list">
+                        {% for ip in ips[:2] %}
+                            <span class="chip mono">{{ ip }}</span>
+                        {% else %}
+                            <span class="text-muted">—</span>
+                        {% endfor %}
+                        {% if ips | length > 2 %}
+                            <span class="chip chip-muted">+{{ ips | length - 2 }}</span>
+                        {% endif %}
+                    </div>
+                </td>
+                <td>
+                    <div class="res-stack">
+                        {{ res_line("ЦП", cpu_p) }}
+                        {{ res_line("ОЗУ", mem_p) }}
+                    </div>
+                </td>
+                <td class="cell-right cell-mono">{{ a.process_count or 0 }}</td>
+                <td class="cell-nowrap cell-mono text-xs">{{ moment(a.last_seen) }}</td>
             </tr>
         {% else %}
             <tr>
-                <td colspan="10">
+                <td colspan="7">
                     <div class="empty">
                         <span class="empty-icon">◍</span>
                         <span class="empty-title">Ни один узел не зарегистрирован</span>

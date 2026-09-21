@@ -749,6 +749,7 @@ textarea:focus-visible,
 }
 
 .meter-fill {
+    display: block;
     height: 100%;
     border-radius: 3px;
     background: var(--accent);
@@ -1759,7 +1760,7 @@ tr.clickable:hover .text-faint {
 .dot-ok    { background: var(--st-online, #34d399); }
 .dot-warn  { background: #f59e0b; }
 .dot-bad   { background: #ef4444; }
-.dot-info  { background: var(--cyan, #22d3ee); }
+.dot-off { background: var(--st-offline, #626b7d); }
 
 /* Прогресс-бар в плитках статистики */
 .stat-bar {
@@ -1980,5 +1981,96 @@ tr.clickable:hover .text-faint {
     .node-stat-grid,
     .identity-grid {
         grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+/* ==========================================================================
+   Реестр узлов
+   ========================================================================== */
+
+.agents-stat-grid {
+    margin-bottom: 1.25rem;
+}
+
+.agent-cell {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.65rem;
+    min-width: 0;
+}
+
+.agent-cell .dot {
+    margin-top: 0.45rem;
+    flex-shrink: 0;
+}
+
+.agent-idblock {
+    min-width: 0;
+}
+
+.agent-os {
+    max-width: 22rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-secondary);
+    font-size: 13px;
+}
+
+.agent-os + .text-faint {
+    max-width: 22rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.res-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 0.38rem;
+    width: 198px;
+}
+
+.res-line {
+    display: grid;
+    grid-template-columns: 2.1rem 112px 2.6rem;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.res-line .meter {
+    width: 112px;
+    height: 6px;
+}
+
+.res-key {
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+}
+
+.res-val {
+    font-size: 11.5px;
+    text-align: right;
+    color: var(--text-secondary);
+}
+
+.agent-row-online td:first-child {
+    box-shadow: inset 2px 0 0 var(--st-online);
+}
+
+.agent-row-degraded td:first-child {
+    box-shadow: inset 2px 0 0 var(--st-degraded);
+}
+
+.agents-table td {
+    vertical-align: middle;
+}
+
+@media (max-width: 1100px) {
+    .agent-os,
+    .agent-os + .text-faint {
+        max-width: 16rem;
     }
 }

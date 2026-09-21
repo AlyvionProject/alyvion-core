@@ -214,7 +214,13 @@ def partial_overview(request: Request):
 @app.get("/agents", response_class=HTMLResponse)
 def page_agents(request: Request):
     """Реестр защищаемых узлов."""
-    return _render(request, "agents.html", "agents", agents=store.list_agents())
+    return _render(
+        request,
+        "agents.html",
+        "agents",
+        agents=store.list_agents(),
+        connected_ids=gateway.registry.connected_ids(),
+    )
 
 
 @app.get("/agents/{agent_id}", response_class=HTMLResponse)
@@ -585,7 +591,11 @@ def partial_agents(request: Request):
     return templates.TemplateResponse(
         request=request,
         name="_agents_table.html",
-        context={"agents": store.list_agents(), "online_now": gateway.registry.online_count()},
+        context={
+            "agents": store.list_agents(),
+            "online_now": gateway.registry.online_count(),
+            "connected_ids": gateway.registry.connected_ids(),
+        },
     )
 
 

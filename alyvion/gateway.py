@@ -127,6 +127,13 @@ class Registry:
         with self._lock:
             return sum(1 for c in self._by_agent.values() if c.handshake_done)
 
+    def connected_ids(self) -> frozenset[str]:
+        """Идентификаторы узлов, у которых канал открыт прямо сейчас."""
+        with self._lock:
+            return frozenset(
+                aid for aid, conn in self._by_agent.items() if conn.handshake_done
+            )
+
 
 # Единственный экземпляр на процесс: его видят и gRPC-сервер, и панель.
 registry = Registry()
