@@ -37,6 +37,7 @@ from alyvion import store, web  # noqa: E402
 PAGES = [
     ("/", "обзор"),
     ("/agents", "список узлов"),
+    ("/agents/new", "зачисление узла"),
     ("/events", "события"),
     ("/response", "реагирование"),
     ("/incidents", "инциденты"),

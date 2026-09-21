@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Токен · {{ agent.agent_id }} · Alyvion{% endblock %}
+{% block heading %}Токен зачисления{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div class="page-header-text">
+        <h1 class="page-title">Команда для агента</h1>
+        <p class="page-subtitle">
+            Токен показывается один раз. Скопируйте команду, скачайте корень УЦ
+            и запустите агент на защищаемой машине.
+        </p>
+    </div>
+    <div class="page-actions">
+        <a class="btn" href="/agents/{{ agent.agent_id }}">Карточка узла</a>
+        <a class="btn" href="/agents">Все узлы</a>
+    </div>
+</div>
+
+<div class="notice notice-ok mb-3">
+    <span class="notice-icon">✓</span>
+    <div>
+        {% if regenerated %}Выпущен новый токен для узла{% else %}Узел создан{% endif %}
+        <span class="cell-mono">{{ agent.agent_id }}</span>.
+        Прежний неиспользованный токен больше не действует.
+    </div>
+</div>
+
+<section class="panel">
+    <div class="panel-header">
+        <span class="panel-title">Запуск</span>
+        <div class="panel-header-actions">
+            <a class="btn btn-sm" href="/ca.pem">Скачать alyvion-ca.pem</a>
+        </div>
+    </div>
+    <div class="enroll-body">
+        <p class="text-muted text-sm mb-2">
+            Файл корня УЦ положите рядом с агентом (или укажите полный путь в <code>--ca</code>).
+            Без него агент не сможет проверить сертификат Core.
+        </p>
+        <pre class="enroll-cmd" id="enroll-cmd">{{ command }}</pre>
+        <button class="btn btn-primary" type="button" onclick="copyEnroll()">Скопировать команду</button>
+        <p class="field-hint mt-3">Токен: <code>{{ token }}</code></p>
+    </div>
+</section>
+
+<script>
+function copyEnroll() {
+    const text = document.getElementById("enroll-cmd").innerText;
+    navigator.clipboard.writeText(text).then(() => {});
+}
+</script>
+{% endblock %}

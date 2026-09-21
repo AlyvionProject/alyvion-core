@@ -30,7 +30,7 @@ class AlyvionCoreStub:
     Alyvion — протокол взаимодействия Core <-> Agent
     ЕДИНЫЙ ИСТОЧНИК ИСТИНЫ для обеих сторон:
     * Core  (Python) — alyvion-core компилирует этот файл
-    * Agent (Rust)  — alyvion-agent/build.rs компилирует этот же файл
+    * Agent (Rust)   — alyvion-agent/build.rs компилирует этот же файл
     Меняя контракт, правьте ТОЛЬКО этот файл.
 
     Транспорт: gRPC (HTTP/2). В целевой конфигурации — поверх mTLS,
@@ -59,6 +59,11 @@ class AlyvionCoreStub:
                 request_serializer=alyvion__pb2.AgentMessage.SerializeToString,
                 response_deserializer=alyvion__pb2.CoreMessage.FromString,
                 _registered_method=True)
+        self.Enroll = channel.unary_unary(
+                '/alyvion.AlyvionCore/Enroll',
+                request_serializer=alyvion__pb2.EnrollRequest.SerializeToString,
+                response_deserializer=alyvion__pb2.EnrollResponse.FromString,
+                _registered_method=True)
 
 
 class AlyvionCoreServicer:
@@ -66,7 +71,7 @@ class AlyvionCoreServicer:
     Alyvion — протокол взаимодействия Core <-> Agent
     ЕДИНЫЙ ИСТОЧНИК ИСТИНЫ для обеих сторон:
     * Core  (Python) — alyvion-core компилирует этот файл
-    * Agent (Rust)  — alyvion-agent/build.rs компилирует этот же файл
+    * Agent (Rust)   — alyvion-agent/build.rs компилирует этот же файл
     Меняя контракт, правьте ТОЛЬКО этот файл.
 
     Транспорт: gRPC (HTTP/2). В целевой конфигурации — поверх mTLS,
@@ -96,6 +101,15 @@ class AlyvionCoreServicer:
         context.set_details('Method not implemented!')
         raise NotImplementedError('Method not implemented!')
 
+    def Enroll(self, request, context):
+        """Выдача клиентского сертификата по одноразовому токену зачисления.
+        Вызывается БЕЗ клиентского сертификата: токен и есть первый секрет.
+        Дальше агент подключается к OpenChannel уже по mTLS.
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
 
 def add_AlyvionCoreServicer_to_server(servicer, server):
     rpc_method_handlers = {
@@ -103,6 +117,11 @@ def add_AlyvionCoreServicer_to_server(servicer, server):
                     servicer.OpenChannel,
                     request_deserializer=alyvion__pb2.AgentMessage.FromString,
                     response_serializer=alyvion__pb2.CoreMessage.SerializeToString,
+            ),
+            'Enroll': grpc.unary_unary_rpc_method_handler(
+                    servicer.Enroll,
+                    request_deserializer=alyvion__pb2.EnrollRequest.FromString,
+                    response_serializer=alyvion__pb2.EnrollResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -117,7 +136,7 @@ class AlyvionCore:
     Alyvion — протокол взаимодействия Core <-> Agent
     ЕДИНЫЙ ИСТОЧНИК ИСТИНЫ для обеих сторон:
     * Core  (Python) — alyvion-core компилирует этот файл
-    * Agent (Rust)  — alyvion-agent/build.rs компилирует этот же файл
+    * Agent (Rust)   — alyvion-agent/build.rs компилирует этот же файл
     Меняя контракт, правьте ТОЛЬКО этот файл.
 
     Транспорт: gRPC (HTTP/2). В целевой конфигурации — поверх mTLS,
@@ -152,6 +171,33 @@ class AlyvionCore:
             '/alyvion.AlyvionCore/OpenChannel',
             alyvion__pb2.AgentMessage.SerializeToString,
             alyvion__pb2.CoreMessage.FromString,
+            options,
+            channel_credentials,
+            insecure,
+            call_credentials,
+            compression,
+            wait_for_ready,
+            timeout,
+            metadata,
+            _registered_method=True)
+
+    @staticmethod
+    def Enroll(request,
+            target,
+            options=(),
+            channel_credentials=None,
+            call_credentials=None,
+            insecure=False,
+            compression=None,
+            wait_for_ready=None,
+            timeout=None,
+            metadata=None):
+        return grpc.experimental.unary_unary(
+            request,
+            target,
+            '/alyvion.AlyvionCore/Enroll',
+            alyvion__pb2.EnrollRequest.SerializeToString,
+            alyvion__pb2.EnrollResponse.FromString,
             options,
             channel_credentials,
             insecure,

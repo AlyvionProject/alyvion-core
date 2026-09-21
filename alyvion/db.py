@@ -398,9 +398,44 @@ def init_db() -> None:
     con = connect()
     try:
         con.executescript(render_schema())
+        _migrate_agent_cert_columns(con)
         con.commit()
     finally:
         con.close()
+
+
+def _migrate_agent_cert_columns(con: Connection) -> None:
+    """Добавляет колонки mTLS к уже существующей таблице agents.
+
+    CREATE TABLE IF NOT EXISTS не меняет уже созданную таблицу, поэтому
+    стенд, поднятый до появления сертификатов, иначе продолжал бы
+    работать без колонок отзыва и отпечатка.
+    """
+    needed = {
+        "cert_fingerprint": "TEXT NOT NULL DEFAULT ''",
+        "cert_not_after": "TEXT NOT NULL DEFAULT ''",
+        "cert_revoked": "INTEGER NOT NULL DEFAULT 0",
+    }
+    existing = _table_columns(con, "agents")
+    for name, decl in needed.items():
+        if name in existing:
+            continue
+        con.execute(f"ALTER TABLE agents ADD COLUMN {name} {decl}")
+
+
+def _table_columns(con: Connection, table: str) -> set[str]:
+    if config.DB_BACKEND == "sqlite":
+        rows = con.execute(f"PRAGMA table_info({table})").fetchall()
+        return {row["name"] for row in rows}
+    rows = con.execute(
+        """
+        SELECT column_name AS name
+        FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = ?
+        """,
+        (table,),
+    ).fetchall()
+    return {row["name"] for row in rows}
 
 
 def close_pool() -> None:

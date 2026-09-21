@@ -53,6 +53,8 @@ class Connection:
         self.handshake_done = False
         self.agent_version = ""
         self.capabilities: list[str] = []
+        self.cert_cn = ""
+        self.cert_fingerprint = ""
 
         # maxsize=64: при переполнении новое сообщение вытесняет старое
         # (см. _put), чтобы очередь не росла.
@@ -116,6 +118,16 @@ class Registry:
             if self._by_agent.get(conn.agent_id) is conn:
                 self._by_agent.pop(conn.agent_id, None)
 
+    def drop(self, agent_id: str) -> None:
+        """Закрывает живой канал узла (отзыв или удаление)."""
+        with self._lock:
+            conn = self._by_agent.get(agent_id)
+            if conn is None:
+                return
+            self._by_id.pop(conn.connection_id, None)
+            self._by_agent.pop(agent_id, None)
+        conn.put(None)
+
     def find(self, agent_id: str) -> Connection | None:
         with self._lock:
             conn = self._by_agent.get(agent_id)
@@ -139,12 +151,67 @@ class Registry:
 registry = Registry()
 
 
+def _peer_identity(context: grpc.ServicerContext) -> tuple[str, str]:
+    """CN и SHA-256 отпечаток клиентского сертификата из TLS-сессии."""
+    auth = context.auth_context()
+    names = auth.get("x509_common_name") or ()
+    cn = names[0].decode() if names else ""
+
+    pems = auth.get("x509_pem_cert") or ()
+    fingerprint = ""
+    if pems:
+        from cryptography import x509
+        from cryptography.hazmat.primitives import hashes
+
+        cert = x509.load_pem_x509_certificate(pems[0])
+        fingerprint = cert.fingerprint(hashes.SHA256()).hex()
+        if not cn:
+            attr = cert.subject.get_attributes_for_oid(
+                x509.oid.NameOID.COMMON_NAME
+            )
+            if attr:
+                cn = attr[0].value
+    return cn, fingerprint
+
+
 # ===========================================================================
 #  Обработчики сообщений агента
 # ===========================================================================
 
 def handle_hello(conn: Connection, hello) -> None:
     """Регистрация узла."""
+    if config.TLS_ENABLED:
+        if not conn.cert_cn:
+            conn.put(pb.CoreMessage(
+                hello_ack=pb.AgentHelloAck(
+                    accepted=False,
+                    message="Нет клиентского сертификата — сначала зачисление по токену",
+                    server_version=config.SERVER_VERSION,
+                )
+            ))
+            return
+        # Идентичность узла — CN сертификата, а не поле Hello.
+        # Агент после перезапуска мог подставить имя хоста, а сертификат
+        # выдан на id из панели (node-…). Hello тогда расходился бы с mTLS.
+        if hello.agent_id and hello.agent_id != conn.cert_cn:
+            log.info(
+                "Hello.agent_id=%s проигнорирован, в сертификате %s",
+                hello.agent_id, conn.cert_cn,
+            )
+        hello.agent_id = conn.cert_cn
+        agent_row = store.get_agent(conn.cert_cn)
+        if agent_row is not None:
+            expected = agent_row.get("cert_fingerprint") or ""
+            if expected and conn.cert_fingerprint and conn.cert_fingerprint != expected:
+                conn.put(pb.CoreMessage(
+                    hello_ack=pb.AgentHelloAck(
+                        accepted=False,
+                        message="Сертификат не совпадает с выданным при зачислении",
+                        server_version=config.SERVER_VERSION,
+                    )
+                ))
+                return
+
     agent, accepted, reason = store.register_agent(hello)
 
     if accepted and agent is not None:
@@ -231,7 +298,30 @@ def handle_command_result(conn: Connection, result) -> None:
 # ===========================================================================
 
 class AlyvionCoreServicer(pb_grpc.AlyvionCoreServicer):
-    """Реализация единственного rpc контракта: OpenChannel."""
+    """Реализация контракта: зачисление и двунаправленный канал."""
+
+    def Enroll(self, request, context: grpc.ServicerContext):
+        cn, _fp = _peer_identity(context)
+        if cn and cn != "alyvion-enroll":
+            # Уже выданный сертификат узла тоже годится: перевыпуск.
+            pass
+        accepted, message, payload = store.enroll_with_token(
+            request.token,
+            hostname=request.hostname,
+            agent_version=request.agent_version,
+        )
+        if accepted:
+            log.info("зачислен узел %s", payload.get("agent_id"))
+        else:
+            log.warning("зачисление отклонено: %s", message)
+        return pb.EnrollResponse(
+            accepted=accepted,
+            message=message,
+            agent_id=payload.get("agent_id", ""),
+            ca_cert_pem=payload.get("ca_cert_pem", ""),
+            client_cert_pem=payload.get("client_cert_pem", ""),
+            client_key_pem=payload.get("client_key_pem", ""),
+        )
 
     def OpenChannel(
         self, request_iterator: Iterator, context: grpc.ServicerContext
@@ -239,6 +329,17 @@ class AlyvionCoreServicer(pb_grpc.AlyvionCoreServicer):
         connection_id = f"{time.time():.6f}"
         conn = registry.register(connection_id)
         log.info("канал открыт: %s (узел %s)", connection_id[:8], context.peer())
+
+        if config.TLS_ENABLED:
+            cn, fingerprint = _peer_identity(context)
+            conn.cert_cn = cn
+            conn.cert_fingerprint = fingerprint
+            if not cn or cn == "alyvion-enroll":
+                registry.unregister(conn)
+                context.abort(
+                    grpc.StatusCode.UNAUTHENTICATED,
+                    "канал OpenChannel требует клиентский сертификат узла",
+                )
 
         # Отправляем заголовки ответа немедленно, не дожидаясь первого
         # сообщения. Двунаправленный вызов на стороне клиента завершается
@@ -397,12 +498,23 @@ def serve() -> grpc.Server:
     )
 
     pb_grpc.add_AlyvionCoreServicer_to_server(AlyvionCoreServicer(), server)
-    server.add_insecure_port(f"{config.BIND_HOST}:{config.GRPC_PORT}")
-    server.start()
+    bind = f"{config.BIND_HOST}:{config.GRPC_PORT}"
+    if config.TLS_ENABLED:
+        from . import certs
 
-    log.info(
-        "gRPC-сервер слушает %s:%d (потоков: %d, узлов не более %d)",
-        config.BIND_HOST, config.GRPC_PORT,
-        config.GRPC_MAX_WORKERS, config.GRPC_MAX_WORKERS,
-    )
+        server.add_secure_port(bind, certs.grpc_server_credentials())
+        log.info(
+            "gRPC-сервер слушает %s (mTLS, потоков: %d, узлов не более %d)",
+            bind, config.GRPC_MAX_WORKERS, config.GRPC_MAX_WORKERS,
+        )
+    else:
+        server.add_insecure_port(bind)
+        log.warning(
+            "gRPC-сервер слушает %s БЕЗ TLS (ALYVION_TLS=0)", bind
+        )
+        log.info(
+            "потоков: %d, узлов не более %d",
+            config.GRPC_MAX_WORKERS, config.GRPC_MAX_WORKERS,
+        )
+    server.start()
     return server

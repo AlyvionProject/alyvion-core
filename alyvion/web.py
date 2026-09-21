@@ -27,7 +27,7 @@ from typing import Any
 from urllib.parse import quote
 
 from fastapi import FastAPI, Form, Request
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -80,7 +80,7 @@ def badge_class(value: str | None) -> str:
 
     known = {
         # состояние узла
-        "online", "offline", "degraded", "revoked",
+        "online", "offline", "degraded", "revoked", "pending",
         # серьёзность события
         "info", "low", "medium", "high", "critical",
         # состояние команды
@@ -223,6 +223,96 @@ def page_agents(request: Request):
     )
 
 
+def _enroll_command(token: str, request: Request) -> str:
+    host = (request.headers.get("host") or "127.0.0.1").split(":")[0]
+    return (
+        f"alyvion-agent --core https://{host}:{config.GRPC_PORT} "
+        f"--token {token} --ca alyvion-ca.pem"
+    )
+
+
+@app.get("/agents/new", response_class=HTMLResponse)
+def page_new_agent(request: Request):
+    return _render(request, "agent_new.html", "agents")
+
+
+@app.post("/agents/new", response_class=HTMLResponse)
+def create_agent(
+    request: Request,
+    hostname: str = Form(""),
+    agent_id: str = Form(""),
+):
+    try:
+        agent, token = store.create_node(hostname=hostname, agent_id=agent_id)
+    except ValueError as exc:
+        return _render(
+            request, "agent_new.html", "agents",
+            error=str(exc), hostname=hostname, agent_id=agent_id,
+        )
+    return _render(
+        request,
+        "agent_enroll.html",
+        "agents",
+        agent=agent,
+        token=token,
+        command=_enroll_command(token, request),
+        fresh=True,
+    )
+
+
+@app.post("/agents/{agent_id}/token", response_class=HTMLResponse)
+def regenerate_agent_token(request: Request, agent_id: str):
+    agent = store.get_agent(agent_id)
+    if agent is None:
+        return _render(request, "not_found.html", "agents",
+                       status_code=404, what=f"Узел {agent_id}")
+    token = store.regenerate_token(agent_id)
+    return _render(
+        request,
+        "agent_enroll.html",
+        "agents",
+        agent=agent,
+        token=token,
+        command=_enroll_command(token, request),
+        fresh=True,
+        regenerated=True,
+    )
+
+
+@app.post("/agents/{agent_id}/revoke")
+def revoke_agent(agent_id: str):
+    try:
+        store.revoke_node(agent_id)
+    except ValueError:
+        return RedirectResponse("/agents", status_code=303)
+    gateway.registry.drop(agent_id)
+    return RedirectResponse(f"/agents/{quote(agent_id)}", status_code=303)
+
+
+@app.post("/agents/{agent_id}/delete")
+def delete_agent(agent_id: str):
+    gateway.registry.drop(agent_id)
+    try:
+        store.delete_node(agent_id)
+    except ValueError:
+        pass
+    return RedirectResponse("/agents", status_code=303)
+
+
+@app.get("/ca.pem")
+def download_ca():
+    from . import certs
+
+    certs.ensure_ca()
+    return Response(
+        content=certs.bootstrap_bundle_text(),
+        media_type="application/x-pem-file",
+        headers={
+            "Content-Disposition": 'attachment; filename="alyvion-ca.pem"',
+        },
+    )
+
+
 @app.get("/agents/{agent_id}", response_class=HTMLResponse)
 def page_agent_detail(request: Request, agent_id: str):
     """Карточка узла: ресурсы, процессы, последние события."""
@@ -247,6 +337,8 @@ def page_agent_detail(request: Request, agent_id: str):
         # видно, открыт ли канал ПРЯМО СЕЙЧАС, а не только «когда-то
         # выходил на связь».
         connected=gateway.registry.find(agent_id) is not None,
+        token_state=store.node_token_state(agent_id),
+        tls_enabled=config.TLS_ENABLED,
         now=now_clock(),
     )
 

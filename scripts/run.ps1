@@ -130,7 +130,7 @@ if ($AgentOnly) {
         exit 1
     }
     Write-Host "Запуск агента: $AgentBin"
-    $env:ALYVION_CORE_URL = "http://127.0.0.1:$GrpcPort"
+    $env:ALYVION_CORE_URL = "https://127.0.0.1:$GrpcPort"
     & $AgentBin
     exit $LASTEXITCODE
 }
@@ -171,7 +171,7 @@ if ($WithAgent) {
         exit 1
     }
     Write-Host "Запуск локального агента…"
-    $env:ALYVION_CORE_URL = "http://127.0.0.1:$GrpcPort"
+    $env:ALYVION_CORE_URL = "https://127.0.0.1:$GrpcPort"
     $AgentProcess = Start-Process -FilePath $AgentBin -PassThru -NoNewWindow
 }
 

@@ -132,7 +132,8 @@ def main() -> int:
     log.info("=" * 70)
     log.info("Alyvion Core — распределённое средство защиты информации")
     log.info("  хранилище    : %s", _describe_storage())
-    log.info("  gRPC (агенты): %s:%d", config.BIND_HOST, config.GRPC_PORT)
+    log.info("  gRPC (агенты): %s:%d%s", config.BIND_HOST, config.GRPC_PORT,
+             "  mTLS" if config.TLS_ENABLED else "  без TLS")
     log.info("  панель       : http://%s:%d", config.WEB_HOST, config.WEB_PORT)
     log.info("=" * 70)
 

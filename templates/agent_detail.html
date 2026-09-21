@@ -29,6 +29,36 @@
     </div>
 </div>
 
+<section class="panel mb-3">
+    <div class="panel-header">
+        <span class="panel-title">Зачисление и сертификат</span>
+    </div>
+    <div class="enroll-body">
+        {% if agent.cert_revoked %}
+        <p>Доступ отозван: агент с прежним сертификатом больше не будет принят.</p>
+        {% elif token_state.waiting %}
+        <p>Ожидается первый запуск агента с токеном (хвост <code>…{{ token_state.token_hint }}</code>).</p>
+        {% elif agent.cert_fingerprint %}
+        <p class="text-sm">Отпечаток сертификата: <span class="cell-mono">{{ agent.cert_fingerprint[:16] }}…</span>
+           {% if agent.cert_not_after %}до {{ agent.cert_not_after | moment }}{% endif %}</p>
+        {% endif %}
+        <div class="form-actions" style="margin-top: 0.75rem">
+            <form method="post" action="/agents/{{ agent.agent_id }}/token">
+                <button class="btn" type="submit">Новый токен</button>
+            </form>
+            <form method="post" action="/agents/{{ agent.agent_id }}/revoke"
+                  onsubmit="return confirm('Отозвать сертификат этого узла?')">
+                <button class="btn" type="submit">Отозвать</button>
+            </form>
+            <form method="post" action="/agents/{{ agent.agent_id }}/delete"
+                  onsubmit="return confirm('Удалить узел из реестра вместе с историей?')">
+                <button class="btn btn-danger" type="submit">Удалить узел</button>
+            </form>
+            <a class="btn btn-sm" href="/ca.pem">alyvion-ca.pem</a>
+        </div>
+    </div>
+</section>
+
 {% if connected %}
 <div class="notice notice-ok mb-3">
     <span class="notice-icon">✓</span>

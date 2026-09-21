@@ -105,23 +105,32 @@ def main() -> int:
 
     store.init_db()
     cleanup()
+    _, enroll_token = store.create_node(hostname="e2e", agent_id=AGENT_ID)
 
     # --- Поднимаем Core ---------------------------------------------------
     print("\n1. Запуск Core")
+    from alyvion import certs
+
     server = serve()
     check("gRPC-сервер поднят", server is not None)
+    bundle = certs.certs_dir() / "alyvion-ca.pem"
+    check("пакет доверия для агента создан", bundle.is_file())
+
+    agent_state = tempfile.mkdtemp(prefix="alyvion-e2e-agent-")
 
     # --- Запускаем агент --------------------------------------------------
     print("\n2. Запуск настоящего агента")
     env = dict(os.environ)
     env.update({
         "ALYVION_AGENT_ID": AGENT_ID,
-        "ALYVION_CORE_URL": f"http://127.0.0.1:{config.GRPC_PORT}",
+        "ALYVION_CORE_URL": f"https://127.0.0.1:{config.GRPC_PORT}",
+        "ALYVION_ENROLL_TOKEN": enroll_token,
+        "ALYVION_CA_FILE": str(bundle),
+        "ALYVION_TLS_NAME": "localhost",
+        "ALYVION_STATE_DIR": agent_state,
         "ALYVION_TELEMETRY_INTERVAL": "2",
         "ALYVION_HEARTBEAT_INTERVAL": "2",
         "ALYVION_EVENTS_INTERVAL": "2",
-        # Отключаем сбор событий из системных журналов: тесту нужен факт
-        # доставки телеметрии, а не содержимое журналов конкретной машины.
         "ALYVION_ALLOW_RESPONSE": "0",
     })
 
@@ -136,11 +145,12 @@ def main() -> int:
     check("агент запущен", agent.poll() is None)
 
     # --- Ждём регистрации -------------------------------------------------
-    print("\n3. Ожидание регистрации узла (до 25 с)")
+    print("\n3. Ожидание канала с узлом (до 25 с)")
     registered = False
     for _ in range(50):
         time.sleep(0.5)
-        if store.get_agent(AGENT_ID) is not None:
+        node = store.get_agent(AGENT_ID)
+        if node and node.get("last_telemetry_at"):
             registered = True
             break
         if agent.poll() is not None:
@@ -148,7 +158,7 @@ def main() -> int:
             print(agent.stdout.read() if agent.stdout else "")
             break
 
-    if not check("узел зарегистрирован в базе", registered):
+    if not check("узел вышел на связь и отдал телеметрию", registered):
         agent.terminate()
         server.stop(0)
         return 1

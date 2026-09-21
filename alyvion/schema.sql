@@ -80,7 +80,12 @@ CREATE TABLE IF NOT EXISTS agents (
     disk_used_kb       INTEGER NOT NULL DEFAULT 0,
     net_rx_kb          INTEGER NOT NULL DEFAULT 0,
     net_tx_kb          INTEGER NOT NULL DEFAULT 0,
-    process_count      INTEGER NOT NULL DEFAULT 0
+    process_count      INTEGER NOT NULL DEFAULT 0,
+
+    -- клиентский сертификат mTLS (отпечаток SHA-256 DER, срок, отзыв)
+    cert_fingerprint   TEXT    NOT NULL DEFAULT '',
+    cert_not_after     TEXT    NOT NULL DEFAULT '',
+    cert_revoked       INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE INDEX IF NOT EXISTS idx_agents_status    ON agents (status);
@@ -321,3 +326,19 @@ CREATE TABLE IF NOT EXISTS operators (
 );
 
 CREATE INDEX IF NOT EXISTS idx_operators_username ON operators (username);
+
+-- ---------------------------------------------------------------------------
+--  enrollment_tokens — токены зачисления узла.
+--  В базе лежит ТОЛЬКО хеш. Открытый токен показывают оператору один раз.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS enrollment_tokens (
+    id          {pk},
+    agent_id    TEXT    NOT NULL REFERENCES agents (agent_id) ON DELETE CASCADE,
+    token_hash  TEXT    NOT NULL UNIQUE,
+    token_hint  TEXT    NOT NULL DEFAULT '',
+    created_at  TEXT    NOT NULL,
+    used_at     TEXT,
+    revoked     INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX IF NOT EXISTS idx_enroll_agent ON enrollment_tokens (agent_id);

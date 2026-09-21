@@ -21,7 +21,10 @@
 не открывается заново, а берётся из пула (см. db.py).
 """
 
+import hashlib
 import json
+import re
+import secrets
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -286,6 +289,15 @@ def register_agent(hello: Any) -> tuple[dict | None, bool, str]:
         ).fetchone()
 
         is_new = row is None
+
+        if row is not None and int(row["cert_revoked"] or 0) == 1:
+            return dict(row), False, "Сертификат узла отозван"
+
+        if is_new and config.TLS_ENABLED:
+            return None, False, (
+                "Узел не зачислен. Создайте его в панели оператора "
+                "и запустите агент с выданным токеном."
+            )
 
         # Семейство ОС приходит строкой ('linux', 'windows') и приводится
         # к известному значению: незнакомое превращается в 'unknown',
@@ -982,6 +994,287 @@ def get_agent(agent_id: str) -> dict | None:
             "SELECT * FROM agents WHERE agent_id = ?", (agent_id,)
         ).fetchone()
         return dict(row) if row else None
+    finally:
+        con.close()
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def _new_token() -> str:
+    return secrets.token_urlsafe(32)
+
+
+def _slug_agent_id(hostname: str) -> str:
+    base = re.sub(r"[^a-zA-Z0-9._-]+", "-", (hostname or "").strip()).strip("-")
+    if not base:
+        base = "node"
+    return f"{base[:40]}-{secrets.token_hex(3)}"
+
+
+def create_node(
+    hostname: str = "",
+    agent_id: str = "",
+    actor: str = "operator",
+) -> tuple[dict, str]:
+    """Создаёт узел в реестре и одноразовый токен зачисления.
+
+    Открытый токен возвращается один раз: в базе хранится только хеш.
+    """
+    hostname = (hostname or "").strip()
+    agent_id = (agent_id or "").strip() or _slug_agent_id(hostname)
+    token = _new_token()
+    now = now_iso()
+
+    con = connect()
+    try:
+        existing = con.execute(
+            "SELECT agent_id FROM agents WHERE agent_id = ?", (agent_id,)
+        ).fetchone()
+        if existing is not None:
+            raise ValueError(f"узел «{agent_id}» уже есть в реестре")
+
+        con.execute(
+            """
+            INSERT INTO agents (
+                agent_id, hostname, os_family, status,
+                first_seen, last_seen
+            ) VALUES (?, ?, 'unknown', 'pending', ?, ?)
+            """,
+            (agent_id, hostname, now, now),
+        )
+        con.execute(
+            """
+            INSERT INTO enrollment_tokens
+                (agent_id, token_hash, token_hint, created_at, revoked)
+            VALUES (?, ?, ?, ?, 0)
+            """,
+            (agent_id, _token_hash(token), token[-4:], now),
+        )
+        write_audit(
+            con,
+            category="agent",
+            action="agent.created",
+            message=f"Создан узел {agent_id} и выдан токен зачисления",
+            target=agent_id,
+            actor=actor,
+        )
+        con.commit()
+        agent = dict(con.execute(
+            "SELECT * FROM agents WHERE agent_id = ?", (agent_id,)
+        ).fetchone())
+        return agent, token
+    finally:
+        con.close()
+
+
+def regenerate_token(agent_id: str, actor: str = "operator") -> str:
+    """Отзывает неиспользованные токены узла и выпускает новый."""
+    token = _new_token()
+    now = now_iso()
+    con = connect()
+    try:
+        row = con.execute(
+            "SELECT * FROM agents WHERE agent_id = ?", (agent_id,)
+        ).fetchone()
+        if row is None:
+            raise ValueError("узел не найден")
+        con.execute(
+            """
+            UPDATE enrollment_tokens SET revoked = 1
+            WHERE agent_id = ? AND used_at IS NULL
+            """,
+            (agent_id,),
+        )
+        con.execute(
+            """
+            INSERT INTO enrollment_tokens
+                (agent_id, token_hash, token_hint, created_at, revoked)
+            VALUES (?, ?, ?, ?, 0)
+            """,
+            (agent_id, _token_hash(token), token[-4:], now),
+        )
+        write_audit(
+            con,
+            category="agent",
+            action="agent.token_regenerated",
+            message=f"Перевыпущен токен зачисления узла {agent_id}",
+            target=agent_id,
+            actor=actor,
+        )
+        con.commit()
+        return token
+    finally:
+        con.close()
+
+
+def enroll_with_token(
+    token: str,
+    hostname: str = "",
+    agent_version: str = "",
+) -> tuple[bool, str, dict]:
+    """Обменивает токен на клиентский сертификат.
+
+    Токен одноразовый: повторный вызов с тем же значением отклоняется.
+    """
+    from . import certs
+
+    token = (token or "").strip()
+    if not token:
+        return False, "Не указан токен зачисления", {}
+
+    con = connect()
+    try:
+        row = con.execute(
+            """
+            SELECT * FROM enrollment_tokens
+            WHERE token_hash = ?
+            """,
+            (_token_hash(token),),
+        ).fetchone()
+        if row is None:
+            return False, "Неизвестный токен зачисления", {}
+        if int(row["revoked"] or 0) == 1:
+            return False, "Токен отозван", {}
+        if row["used_at"]:
+            return False, "Токен уже использован — выпустите новый в панели", {}
+
+        agent_id = row["agent_id"]
+        agent = con.execute(
+            "SELECT * FROM agents WHERE agent_id = ?", (agent_id,)
+        ).fetchone()
+        if agent is None:
+            return False, "Узел для этого токена удалён", {}
+        if int(agent["cert_revoked"] or 0) == 1:
+            return False, "Узел отозван", {}
+
+        cert_pem, key_pem, fp, not_after = certs.issue_client_cert(agent_id)
+        now = now_iso()
+        con.execute(
+            """
+            UPDATE enrollment_tokens SET used_at = ?
+            WHERE id = ?
+            """,
+            (now, row["id"]),
+        )
+        con.execute(
+            """
+            UPDATE agents SET
+                hostname = CASE WHEN ? != '' THEN ? ELSE hostname END,
+                agent_version = CASE WHEN ? != '' THEN ? ELSE agent_version END,
+                cert_fingerprint = ?,
+                cert_not_after = ?,
+                cert_revoked = 0,
+                status = CASE WHEN status = 'pending' THEN 'offline' ELSE status END
+            WHERE agent_id = ?
+            """,
+            (
+                hostname, hostname,
+                agent_version, agent_version,
+                fp, not_after, agent_id,
+            ),
+        )
+        write_audit(
+            con,
+            category="agent",
+            action="agent.enrolled",
+            message=f"Узел {agent_id} получил клиентский сертификат",
+            target=agent_id,
+            details={"hostname": hostname, "cert_fingerprint": fp},
+        )
+        con.commit()
+        return True, "Сертификат выдан", {
+            "agent_id": agent_id,
+            "ca_cert_pem": certs.ca_pem_text(),
+            "client_cert_pem": cert_pem,
+            "client_key_pem": key_pem,
+        }
+    finally:
+        con.close()
+
+
+def revoke_node(agent_id: str, actor: str = "operator") -> None:
+    """Отзывает сертификат и неиспользованные токены. Канал надо закрыть снаружи."""
+    con = connect()
+    try:
+        row = con.execute(
+            "SELECT * FROM agents WHERE agent_id = ?", (agent_id,)
+        ).fetchone()
+        if row is None:
+            raise ValueError("узел не найден")
+        con.execute(
+            """
+            UPDATE agents SET cert_revoked = 1, status = 'revoked'
+            WHERE agent_id = ?
+            """,
+            (agent_id,),
+        )
+        con.execute(
+            "UPDATE enrollment_tokens SET revoked = 1 WHERE agent_id = ?",
+            (agent_id,),
+        )
+        write_audit(
+            con,
+            category="agent",
+            action="agent.revoked",
+            message=f"Отозван доступ узла {agent_id}",
+            target=agent_id,
+            actor=actor,
+            severity="warning",
+        )
+        con.commit()
+    finally:
+        con.close()
+
+
+def delete_node(agent_id: str, actor: str = "operator") -> None:
+    con = connect()
+    try:
+        row = con.execute(
+            "SELECT * FROM agents WHERE agent_id = ?", (agent_id,)
+        ).fetchone()
+        if row is None:
+            raise ValueError("узел не найден")
+        con.execute("DELETE FROM agents WHERE agent_id = ?", (agent_id,))
+        write_audit(
+            con,
+            category="agent",
+            action="agent.deleted",
+            message=f"Узел {agent_id} удалён из реестра",
+            target=agent_id,
+            actor=actor,
+            severity="warning",
+        )
+        con.commit()
+    finally:
+        con.close()
+
+
+def node_token_state(agent_id: str) -> dict:
+    """Сводка по токенам узла для карточки (без открытого значения)."""
+    con = connect()
+    try:
+        row = con.execute(
+            """
+            SELECT created_at, used_at, revoked, token_hint
+            FROM enrollment_tokens
+            WHERE agent_id = ?
+            ORDER BY id DESC
+            LIMIT 1
+            """,
+            (agent_id,),
+        ).fetchone()
+        if row is None:
+            return {"has_token": False}
+        return {
+            "has_token": True,
+            "created_at": row["created_at"],
+            "used_at": row["used_at"],
+            "revoked": int(row["revoked"] or 0) == 1,
+            "token_hint": row["token_hint"],
+            "waiting": row["used_at"] is None and int(row["revoked"] or 0) == 0,
+        }
     finally:
         con.close()
 

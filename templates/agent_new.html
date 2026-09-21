@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Новый узел · Alyvion{% endblock %}
+{% block heading %}Новый узел{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div class="page-header-text">
+        <h1 class="page-title">Зачислить узел</h1>
+        <p class="page-subtitle">
+            Узел появляется в реестре сразу. Агент подключается командой
+            с одноразовым токеном и получает клиентский сертификат для mTLS.
+        </p>
+    </div>
+    <div class="page-actions">
+        <a class="btn" href="/agents">К списку</a>
+    </div>
+</div>
+
+{% if error %}
+<div class="notice notice-warn mb-3">
+    <span class="notice-icon">!</span>
+    <div>{{ error }}</div>
+</div>
+{% endif %}
+
+<section class="panel" style="max-width: 36rem">
+    <div class="panel-header">
+        <span class="panel-title">Параметры</span>
+    </div>
+    <form method="post" action="/agents/new" class="form-stack" style="padding: 1.1rem 1.25rem 1.25rem">
+        <label class="field">
+            <span class="field-label">Имя хоста</span>
+            <input class="input" type="text" name="hostname" value="{{ hostname or '' }}"
+                   placeholder="web-01.lab" autocomplete="off">
+            <span class="field-hint">Как оператор называет машину. Можно заполнить позже.</span>
+        </label>
+        <label class="field">
+            <span class="field-label">Идентификатор</span>
+            <input class="input" type="text" name="agent_id" value="{{ agent_id or '' }}"
+                   placeholder="оставьте пустым — сгенерируется"
+                   autocomplete="off" spellcheck="false">
+            <span class="field-hint">Стабильный id узла. Попадёт в CN клиентского сертификата.</span>
+        </label>
+        <div class="form-actions">
+            <button class="btn btn-primary" type="submit">Создать и выдать токен</button>
+        </div>
+    </form>
+</section>
+{% endblock %}
