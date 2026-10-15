@@ -27,6 +27,12 @@
         </div>
         <div class="drawer-title">Событие №{{ event.id }}</div>
     </div>
+    <div class="drawer-nav">
+        <button class="btn btn-ghost btn-icon" type="button"
+                onclick="shiftEvent(-1)" title="Более новое событие (↑)">↑</button>
+        <button class="btn btn-ghost btn-icon" type="button"
+                onclick="shiftEvent(1)" title="Более старое событие (↓)">↓</button>
+    </div>
     <button class="btn btn-ghost btn-icon drawer-close" type="button"
             onclick="closeEventDrawer()" title="Закрыть (Esc)">✕</button>
 </div>

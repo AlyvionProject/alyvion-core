@@ -135,7 +135,9 @@
                 </thead>
                 <tbody>
                 {% for e in events %}
-                    <tr class="{% if e.severity == 'critical' %}row-critical{% elif e.severity == 'high' %}row-high{% elif e.severity == 'medium' %}row-medium{% endif %}">
+                    <tr class="row-openable {% if e.severity == 'critical' %}row-critical{% elif e.severity == 'high' %}row-high{% elif e.severity == 'medium' %}row-medium{% endif %}"
+                        title="Открыть подробности"
+                        onclick="location.href='/events?event={{ e.id }}'">
                         <td class="cell-nowrap cell-mono text-sm">
                             {{ e.timestamp[11:19] }}
                         </td>

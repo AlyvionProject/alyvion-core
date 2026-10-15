@@ -107,6 +107,7 @@ def _seed_sample_event() -> int:
         raw = json.dumps(
             {
                 "windows_event_id": "4624",
+                "windows_level": "1",
                 "windows_channel": "Security",
                 "LogonType": "10",
                 "MandatoryLabel": "S-1-16-16384",
@@ -162,6 +163,9 @@ def check_event_drawer(client, bad: int) -> int:
         ('role="button"', "строка объявлена кнопкой"),
         ("openEventDrawer", "сценарий открытия"),
         ("closeEventDrawer", "сценарий закрытия"),
+        ("shiftEvent", "переход к соседнему событию"),
+        ("table-scroll", "лента прокручивается отдельно"),
+        ('data-event-id="', "строка помечена идентификатором"),
     ):
         if needle in page:
             print(f"  [OK]   {title}")
@@ -187,6 +191,8 @@ def check_event_drawer(client, bad: int) -> int:
         print(f"  [ОШИБКА] панель события: получен {detail.status_code}")
     else:
         for needle, title in (
+            ("Уровень журнала Windows", "подпись уровня Windows"),
+            ("критический", "расшифровка Level=1"),
             ("Тип входа", "подпись поля вместо имени переменной"),
             ("Удалённый вход (RDP)", "расшифровка LogonType=10"),
             ("Системный", "расшифровка уровня целостности"),
