@@ -794,6 +794,17 @@ INTEGRITY_LEVELS: dict[str, str] = {
     "20480": "Защищённый процесс",
 }
 
+# Уровень из элемента <Level> журнала Windows.
+# 0 — LogAlways, 1 — Critical, 2 — Error, 3 — Warning, 4 — Information, 5 — Verbose.
+WINDOWS_LEVELS: dict[str, str] = {
+    "0": "всегда",
+    "1": "критический",
+    "2": "ошибка",
+    "3": "предупреждение",
+    "4": "сведение",
+    "5": "подробности",
+}
+
 # Поля-флаги: «да»/«нет». Ключ — имя поля, значение — что означает «да».
 FLAG_FIELDS: dict[str, str] = {
     "ElevatedToken": "Сессия повышена",
@@ -812,7 +823,10 @@ FIELD_LABELS: dict[str, str] = {
     "TokenElevationType": "Тип токена",
     "MandatoryLabel": "Уровень целостности",
     "windows_event_id": "Код события Windows",
+    "windows_level": "Уровень журнала Windows",
     "windows_channel": "Канал журнала",
+    "shutdown_type": "Тип завершения",
+    "shutdown_reason": "Причина завершения",
     "windows_provider": "Поставщик события",
     "RecordID": "Номер записи в журнале",
     "SubjectUserName": "Учётная запись инициатора",
@@ -905,6 +919,11 @@ def decode_fields(raw: dict[str, str]) -> list[tuple[str, dict[str, str]]]:
             answer = decode_flag(value)
             item = {
                 "text": f"{FLAG_FIELDS[key]}: {answer}",
+                "is_code": False,
+            }
+        elif key == "windows_level":
+            item = {
+                "text": WINDOWS_LEVELS.get(value.strip(), value),
                 "is_code": False,
             }
         elif key == "PrivilegeList":

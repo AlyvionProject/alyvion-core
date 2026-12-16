@@ -7,7 +7,7 @@
     каждые 3 секунды, и подробности внутри неё закрывались бы при каждом
     обновлении.
 #}
-<div class="table-wrap">
+<div class="table-wrap table-scroll">
     <table class="data">
         <thead>
             <tr>
@@ -25,6 +25,7 @@
         <tbody>
         {% for e in events %}
             <tr class="row-openable {% if e.severity == 'critical' %}row-critical{% elif e.severity == 'high' %}row-high{% elif e.severity == 'medium' %}row-medium{% endif %}"
+                data-event-id="{{ e.id }}"
                 tabindex="0"
                 role="button"
                 title="Открыть подробности события"

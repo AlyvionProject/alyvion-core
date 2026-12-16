@@ -129,6 +129,7 @@
         drawer.classList.add('open');
         backdrop.classList.add('open');
         document.body.classList.add('drawer-open');
+        markOpenRow();
 
         const previous = drawerContent.innerHTML;
         drawerContent.innerHTML =
@@ -149,6 +150,11 @@
                 // иначе ответ по старому запросу перезаписал бы новую панель.
                 if (currentEventId === eventId) {
                     drawerContent.innerHTML = html;
+                    const body = drawerContent.querySelector('.drawer-body');
+                    if (body) {
+                        body.scrollTop = 0;
+                    }
+                    markOpenRow();
                 }
             })
             .catch((error) => {
@@ -167,6 +173,7 @@
         backdrop.classList.remove('open');
         document.body.classList.remove('drawer-open');
         currentEventId = null;
+        markOpenRow();
 
         // Содержимое очищается после анимации: иначе при следующем
         // открытии на долю секунды мелькали бы старые данные.
@@ -179,12 +186,76 @@
         }, 250);
     }
 
-    // Escape закрывает панель — привычное поведение для выезжающих окон.
+    function markOpenRow() {
+        document.querySelectorAll('#events-table tr.row-selected')
+            .forEach((row) => row.classList.remove('row-selected'));
+        if (currentEventId === null) {
+            return;
+        }
+        const row = document.querySelector(
+            `#events-table tr[data-event-id="${currentEventId}"]`
+        );
+        if (row) {
+            row.classList.add('row-selected');
+        }
+    }
+
+    // Лента новее сверху: −1 — к более новому, +1 — к более старому.
+    function shiftEvent(delta) {
+        const rows = [...document.querySelectorAll('#events-table tr[data-event-id]')];
+        const index = rows.findIndex(
+            (row) => row.dataset.eventId === String(currentEventId)
+        );
+        if (index < 0) {
+            return;
+        }
+        const next = rows[index + delta];
+        if (!next) {
+            return;
+        }
+        openEventDrawer(Number(next.dataset.eventId));
+        next.scrollIntoView({ block: 'nearest' });
+    }
+
     document.addEventListener('keydown', (event) => {
-        if (event.key === 'Escape' && drawer.classList.contains('open')) {
+        if (!drawer.classList.contains('open')) {
+            return;
+        }
+        if (event.key === 'Escape') {
             closeEventDrawer();
+            return;
+        }
+        if (event.target.closest('input, textarea, select')) {
+            return;
+        }
+        if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            shiftEvent(1);
+        } else if (event.key === 'ArrowUp') {
+            event.preventDefault();
+            shiftEvent(-1);
         }
     });
+
+    // Колесо над шапкой панели тоже двигает текст, а не страницу под ней.
+    drawer.addEventListener('wheel', (event) => {
+        const body = drawer.querySelector('.drawer-body');
+        if (!body || body.contains(event.target)) {
+            return;
+        }
+        body.scrollTop += event.deltaY;
+    }, { passive: true });
+
+    document.body.addEventListener('htmx:afterSwap', (event) => {
+        if (event.detail.target && event.detail.target.id === 'events-table') {
+            markOpenRow();
+        }
+    });
+
+    const openedFromLink = new URLSearchParams(location.search).get('event');
+    if (openedFromLink && /^\d+$/.test(openedFromLink)) {
+        openEventDrawer(Number(openedFromLink));
+    }
 
     // Копирование сведений о событии в буфер обмена: оператору нужно
     // вставить их в отчёт или заявку.

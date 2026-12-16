@@ -245,7 +245,9 @@
             </thead>
             <tbody>
             {% for e in events %}
-                <tr>
+                <tr class="row-openable"
+                    title="Открыть подробности"
+                    onclick="location.href='/events?event={{ e.id }}'">
                     <td class="cell-nowrap cell-mono text-xs">{{ moment(e.timestamp) }}</td>
                     <td><span class="badge {{ badge_class(e.severity) }}">{{ e.severity }}</span></td>
                     <td class="cell-muted text-xs">{{ e.source or '—' }}</td>
