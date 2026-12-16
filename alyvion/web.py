@@ -32,6 +32,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from . import config, gateway, store
+from .detect import RULE_SEVERITIES, explain_incident
 
 log = logging.getLogger("core.web")
 
@@ -511,6 +512,7 @@ def page_incident_detail(request: Request, incident_id: int):
         ),
         commands=store.list_commands(limit=100, agent_name=incident.get("agent_name")),
         incident_statuses=list(store.INCIDENT_STATUS_LABELS.items()),
+        analysis=explain_incident(incident),
     )
 
 
@@ -567,9 +569,141 @@ def toggle_rule(rule_id: int, enabled: str = Form("1")):
     return RedirectResponse(url="/rules", status_code=303)
 
 
-# ===========================================================================
-#  Параметры
-# ===========================================================================
+def _blank_rule() -> dict:
+    return {
+        "code": "",
+        "name": "",
+        "description": "",
+        "condition": "",
+        "window_seconds": 300,
+        "threshold": 5,
+        "severity": "medium",
+        "risk_contribution": 40,
+        "mitre_technique": "",
+        "is_built_in": 0,
+    }
+
+
+def _rule_spec(
+    code: str, name: str, description: str, condition: str,
+    window_seconds: str, threshold: str, severity: str,
+    risk_contribution: str, mitre_technique: str,
+) -> dict:
+    return {
+        "code": code,
+        "name": name,
+        "description": description,
+        "condition": condition,
+        "window_seconds": window_seconds,
+        "threshold": threshold,
+        "severity": severity,
+        "risk_contribution": risk_contribution,
+        "mitre_technique": mitre_technique,
+    }
+
+
+@app.get("/rules/new", response_class=HTMLResponse)
+def page_rule_new(request: Request):
+    """Форма своего правила."""
+    return _render(
+        request, "rule_form.html", "rules",
+        rule=_blank_rule(), error="", severities=RULE_SEVERITIES,
+    )
+
+
+@app.post("/rules/new", response_class=HTMLResponse)
+def create_rule(
+    request: Request,
+    code: str = Form(""),
+    name: str = Form(""),
+    description: str = Form(""),
+    condition: str = Form(""),
+    window_seconds: str = Form("300"),
+    threshold: str = Form("5"),
+    severity: str = Form("medium"),
+    risk_contribution: str = Form("40"),
+    mitre_technique: str = Form(""),
+):
+    """Сохраняет правило оператора."""
+    spec = _rule_spec(
+        code, name, description, condition, window_seconds, threshold,
+        severity, risk_contribution, mitre_technique,
+    )
+    new_id, error = store.save_rule(spec)
+    if error:
+        draft = _blank_rule()
+        draft.update(spec)
+        return _render(
+            request, "rule_form.html", "rules", status_code=400,
+            rule=draft, error=error, severities=RULE_SEVERITIES,
+        )
+    return RedirectResponse(url=f"/rules/{new_id}", status_code=303)
+
+
+@app.get("/rules/{rule_id}", response_class=HTMLResponse)
+def page_rule_edit(request: Request, rule_id: int):
+    """Правка порога, окна и условия."""
+    rule = store.get_rule(rule_id)
+    if rule is None:
+        return _render(
+            request, "not_found.html", "rules",
+            status_code=404, what=f"Правило №{rule_id}",
+        )
+    return _render(
+        request, "rule_form.html", "rules",
+        rule=rule, error="", severities=RULE_SEVERITIES,
+    )
+
+
+@app.post("/rules/{rule_id}", response_class=HTMLResponse)
+def update_rule(
+    request: Request,
+    rule_id: int,
+    code: str = Form(""),
+    name: str = Form(""),
+    description: str = Form(""),
+    condition: str = Form(""),
+    window_seconds: str = Form("300"),
+    threshold: str = Form("5"),
+    severity: str = Form("medium"),
+    risk_contribution: str = Form("40"),
+    mitre_technique: str = Form(""),
+):
+    """Записывает правку и помечает правило как настроенное оператором."""
+    current = store.get_rule(rule_id)
+    if current is None:
+        return _render(
+            request, "not_found.html", "rules",
+            status_code=404, what=f"Правило №{rule_id}",
+        )
+    spec = _rule_spec(
+        code, name, description, condition, window_seconds, threshold,
+        severity, risk_contribution, mitre_technique,
+    )
+    _, error = store.save_rule(spec, rule_id)
+    if error:
+        draft = dict(current)
+        draft.update(spec)
+        return _render(
+            request, "rule_form.html", "rules", status_code=400,
+            rule=draft, error=error, severities=RULE_SEVERITIES,
+        )
+    return RedirectResponse(url=f"/rules/{rule_id}", status_code=303)
+
+
+@app.post("/rules/{rule_id}/delete")
+def remove_rule(request: Request, rule_id: int):
+    """Удаляет правило, заведённое оператором."""
+    error = store.delete_rule(rule_id)
+    if error:
+        rule = store.get_rule(rule_id)
+        if rule is None:
+            return RedirectResponse(url="/rules", status_code=303)
+        return _render(
+            request, "rule_form.html", "rules", status_code=400,
+            rule=rule, error=error, severities=RULE_SEVERITIES,
+        )
+    return RedirectResponse(url="/rules", status_code=303)
 
 @app.get("/settings", response_class=HTMLResponse)
 def page_settings(request: Request):
@@ -608,6 +742,11 @@ def page_settings(request: Request):
         {
             "name": "Оценка риска",
             "description": "Расчёт риск-балла инцидента",
+            "ready": True,
+        },
+        {
+            "name": "Разбор инцидента",
+            "description": "Карточка показывает, какие события склеены и что проверить оператору",
             "ready": True,
         },
     ]

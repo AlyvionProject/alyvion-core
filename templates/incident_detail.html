@@ -127,6 +127,27 @@
     </section>
 </div>
 
+{# ================= Разбор ================= #}
+<section class="panel mt-3">
+    <div class="panel-header">
+        <span class="panel-title">Разбор</span>
+    </div>
+    <div class="panel-body">
+        <p>{{ analysis.lead }}</p>
+        {% if analysis.facts %}
+            <ul>
+                {% for fact in analysis.facts %}
+                    <li>{{ fact }}</li>
+                {% endfor %}
+            </ul>
+        {% endif %}
+        <div class="notice notice-info">
+            <span class="notice-icon">i</span>
+            <div>{{ analysis.advice }}</div>
+        </div>
+    </div>
+</section>
+
 {# ================= События инцидента ================= #}
 <section class="panel mt-3">
     <div class="panel-header">

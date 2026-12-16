@@ -1644,6 +1644,131 @@ def set_incident_status(incident_id: int, status: str, actor: str = "operator") 
         con.close()
 
 
+def get_rule(rule_id: int) -> dict | None:
+    """Одно правило по идентификатору."""
+    con = connect()
+    try:
+        row = con.execute("SELECT * FROM rules WHERE id = ?", (rule_id,)).fetchone()
+        return dict(row) if row else None
+    finally:
+        con.close()
+
+
+def save_rule(spec: dict, rule_id: int | None = None) -> tuple[int | None, str | None]:
+    """Создаёт правило или обновляет существующее.
+
+    Возвращает (id, None) либо (None, текст ошибки). Сохранённое правило
+    помечается как настроенное оператором: следующий запуск не вернёт
+    встроенный текст из кода поверх этой правки.
+    """
+    from .detect import validate_rule_spec
+
+    error = validate_rule_spec(spec)
+    if error:
+        return None, error
+
+    code = str(spec["code"]).strip().upper()
+    name = str(spec["name"]).strip()
+    description = str(spec.get("description") or "").strip()
+    condition = " ".join(str(spec.get("condition") or "").split())
+    window = int(spec["window_seconds"])
+    threshold = int(spec["threshold"])
+    severity = str(spec["severity"])
+    risk = int(spec["risk_contribution"])
+    mitre = str(spec.get("mitre_technique") or "").strip()[:32]
+    now = now_iso()
+
+    con = connect()
+    try:
+        taken = con.execute(
+            "SELECT id FROM rules WHERE code = ?", (code,)
+        ).fetchone()
+        if rule_id is None:
+            if taken is not None:
+                return None, f"Код {code} уже занят."
+            con.execute(
+                """
+                INSERT INTO rules (
+                    code, name, description, category, condition,
+                    window_seconds, threshold, severity, risk_contribution,
+                    mitre_technique, enabled, require_approval, trigger_count,
+                    is_built_in, operator_tuned, created_at, updated_at
+                ) VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, ?, 1, 1, 0, 0, 1, ?, ?)
+                """,
+                (code, name, description, condition, window, threshold,
+                 severity, risk, mitre, now, now),
+            )
+            new_id = con.execute(
+                "SELECT id FROM rules WHERE code = ?", (code,)
+            ).fetchone()["id"]
+            write_audit(
+                con, "rules", "create",
+                f"Правило {code}: порог {threshold} за {window} с",
+                target=code, actor="operator", severity="info",
+            )
+            con.commit()
+            return int(new_id), None
+
+        current = con.execute(
+            "SELECT id, code, is_built_in FROM rules WHERE id = ?",
+            (rule_id,),
+        ).fetchone()
+        if current is None:
+            return None, "Правило не найдено."
+        if taken is not None and int(taken["id"]) != int(rule_id):
+            return None, f"Код {code} уже занят."
+        if current["is_built_in"] and code != current["code"]:
+            return None, "Код встроенного правила не меняется."
+        con.execute(
+            """
+            UPDATE rules
+            SET code = ?, name = ?, description = ?, condition = ?,
+                window_seconds = ?, threshold = ?, severity = ?,
+                risk_contribution = ?, mitre_technique = ?,
+                operator_tuned = 1, updated_at = ?
+            WHERE id = ?
+            """,
+            (code, name, description, condition, window, threshold,
+             severity, risk, mitre, now, rule_id),
+        )
+        write_audit(
+            con, "rules", "update",
+            f"Правило {code}: порог {threshold} за {window} с",
+            target=code, actor="operator", severity="info",
+        )
+        con.commit()
+        return int(rule_id), None
+    finally:
+        con.close()
+
+
+def delete_rule(rule_id: int) -> str | None:
+    """Удаляет правило оператора. Встроенное только выключается.
+
+    None — удалено. Иначе причина отказа.
+    """
+    con = connect()
+    try:
+        row = con.execute(
+            "SELECT id, code, is_built_in FROM rules WHERE id = ?",
+            (rule_id,),
+        ).fetchone()
+        if row is None:
+            return "Правило не найдено."
+        if row["is_built_in"]:
+            return "Встроенное правило не удаляется. Его можно выключить."
+        con.execute("DELETE FROM rules WHERE id = ?", (rule_id,))
+        write_audit(
+            con, "rules", "delete",
+            f"Правило {row['code']} удалено",
+            target=row["code"], actor="operator", severity="info",
+        )
+        con.commit()
+        return None
+    finally:
+        con.close()
+
+
 def list_rules(limit: int = 100) -> list[dict]:
     """Список правил обнаружения."""
     con = connect()

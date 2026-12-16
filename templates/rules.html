@@ -12,6 +12,9 @@
             и вклад в оценку риска.
         </p>
     </div>
+    <div class="page-actions">
+        <a class="btn btn-primary" href="/rules/new">Новое правило</a>
+    </div>
 </div>
 
 <div class="notice notice-info mb-3">
@@ -92,7 +95,8 @@
                     <td class="cell-right">
                         {# Переключение — обычная отправка формы. Состояние
                            меняется в базе, действие попадает в журнал. #}
-                        <form method="post" action="/rules/{{ r.id }}/toggle">
+                        <a class="btn btn-sm" href="/rules/{{ r.id }}">изменить</a>
+                        <form method="post" action="/rules/{{ r.id }}/toggle" style="display:inline">
                             <input type="hidden" name="enabled"
                                    value="{{ 0 if r.enabled else 1 }}">
                             <button class="btn btn-sm" type="submit">

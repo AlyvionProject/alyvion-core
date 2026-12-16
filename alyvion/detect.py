@@ -20,6 +20,7 @@ require_approval у правила как раз про это, решение �
 from __future__ import annotations
 
 import logging
+import re
 from typing import Any
 
 log = logging.getLogger("core.detect")
@@ -171,6 +172,67 @@ def parse_condition(text: str) -> list[tuple[str, tuple[str, ...]]]:
     return clauses
 
 
+_CODE_RE = re.compile(r"^[A-Z][A-Z0-9_-]{1,31}$")
+RULE_SEVERITIES = ("info", "low", "medium", "high", "critical")
+
+
+def condition_error(text: str) -> str | None:
+    """Проверяет условие так, как его напишет оператор.
+
+    Неизвестное поле не отбрасывается молча: иначе правило выглядело бы
+    сохранённым, а совпадало бы не с тем, что человек имел в виду.
+    """
+    tokens = (text or "").split()
+    if not tokens:
+        return (
+            "Условие пустое. Пример: "
+            "category=authentication action=login outcome=failure"
+        )
+    fields = ", ".join(sorted(_FIELDS))
+    for token in tokens:
+        if "=" not in token:
+            return f"Фрагмент «{token}» должен быть вида поле=значение."
+        field, raw = token.split("=", 1)
+        field = field.strip().lower()
+        if field not in _FIELDS:
+            return f"Поле «{field}» в условии не используется. Допустимы: {fields}."
+        values = [part.strip() for part in raw.split(",") if part.strip()]
+        if not values:
+            return f"У поля {field} нет значения."
+    return None
+
+
+def validate_rule_spec(spec: dict) -> str | None:
+    """None, если правило можно сохранить. Иначе текст ошибки для панели."""
+    code = str(spec.get("code") or "").strip().upper()
+    if not _CODE_RE.match(code):
+        return (
+            "Код правила: от 2 до 32 символов, латиница, цифры, дефис "
+            "и подчёркивание, начинается с буквы."
+        )
+    name = str(spec.get("name") or "").strip()
+    if not name or len(name) > 120:
+        return "Название обязательно и не длиннее 120 символов."
+    error = condition_error(str(spec.get("condition") or ""))
+    if error:
+        return error
+    try:
+        window = int(spec.get("window_seconds"))
+        threshold = int(spec.get("threshold"))
+        risk = int(spec.get("risk_contribution"))
+    except (TypeError, ValueError):
+        return "Порог, окно и вклад в риск должны быть целыми числами."
+    if not 10 <= window <= 86_400:
+        return "Окно — от 10 секунд до суток."
+    if not 1 <= threshold <= 10_000:
+        return "Порог — от 1 до 10000 событий."
+    if not 0 <= risk <= 100:
+        return "Вклад в риск — от 0 до 100."
+    if str(spec.get("severity") or "") not in RULE_SEVERITIES:
+        return "Серьёзность: info, low, medium, high или critical."
+    return None
+
+
 def event_matches(event: dict, clauses: list[tuple[str, tuple[str, ...]]]) -> bool:
     """Совпадает ли событие с уже разобранным условием."""
     if not clauses:
@@ -206,6 +268,101 @@ def risk_score(rule: dict, event_count: int) -> tuple[int, str]:
     return score, priority
 
 
+def explain_incident(incident: dict) -> dict[str, Any]:
+    """Разбор уже открытого инцидента по привязанным событиям.
+
+    Текст выводится из того, что лежит в базе. Команду реагирования
+    разбор не предлагает как уже выполненную.
+    """
+    events = sorted(
+        incident.get("events") or [],
+        key=lambda item: str(item.get("timestamp") or ""),
+    )
+    rule_name = str(incident.get("rule_name") or "—")
+    if not events:
+        return {
+            "lead": (
+                f"Инцидент открыт правилом «{rule_name}», "
+                "но события к нему ещё не привязаны."
+            ),
+            "facts": [],
+            "advice": (
+                "Дождитесь новых совпадений правила или проверьте, "
+                "что агент присылает события."
+            ),
+        }
+
+    def unique(key: str) -> list[str]:
+        seen: list[str] = []
+        for item in events:
+            value = str(item.get(key) or "").strip()
+            if value and value not in seen:
+                seen.append(value)
+        return seen
+
+    start = str(events[0].get("timestamp") or "—")
+    end = str(events[-1].get("timestamp") or "—")
+    facts = [
+        f"Событий в разборе: {len(events)}. Первое {start}, последнее {end}."
+    ]
+    sources = unique("source")
+    if sources:
+        facts.append("Источники: " + ", ".join(sources) + ".")
+    addresses = unique("source_ip")
+    if addresses:
+        facts.append("Адреса источников: " + ", ".join(addresses) + ".")
+    destinations = unique("dest_ip")
+    if destinations:
+        facts.append("Адреса назначения: " + ", ".join(destinations) + ".")
+    users = unique("username")
+    if users:
+        facts.append("Учётные записи: " + ", ".join(users) + ".")
+    actions = unique("action")
+    if actions:
+        facts.append("Действия: " + ", ".join(actions) + ".")
+
+    group = str(incident.get("group_key") or "")
+    if group.startswith("ip:"):
+        facts.append(
+            f"Корреляция свела события по адресу {group[3:]}. "
+            "Другие адреса в этот инцидент не входят."
+        )
+    elif group.startswith("user:"):
+        facts.append(
+            f"Корреляция свела события по учётной записи {group[5:]}."
+        )
+    else:
+        facts.append(
+            "Отдельного адреса или учётной записи в группе нет: "
+            "инцидент относится к узлу целиком."
+        )
+
+    if "login" in actions:
+        advice = (
+            "Проверьте, был ли после серии успешный вход с того же адреса. "
+            "Блокировку оператор выдаёт отдельно, автоматически она не уходит."
+        )
+    elif any(item.startswith(("user_", "group_")) for item in actions) or "log_cleared" in actions:
+        advice = (
+            "Сверьте изменение с тем, что должно было произойти на узле. "
+            "Отключение учётной записи — отдельная команда оператора."
+        )
+    else:
+        advice = (
+            "Решение о команде реагирования остаётся за оператором. "
+            "Движок команду не отправляет."
+        )
+
+    return {
+        "lead": (
+            f"Инцидент открыт правилом «{rule_name}». "
+            "Балл риска уже посчитан движком и здесь не пересматривается."
+        ),
+        "facts": facts,
+        "advice": advice,
+    }
+
+
 def seed_builtin_rules(con) -> None:
     """Вставляет встроенные правила, если их ещё нет, и обновляет текст.
 
@@ -219,7 +376,7 @@ def seed_builtin_rules(con) -> None:
     now = now_iso()
     for rule in BUILTIN_RULES:
         existing = con.execute(
-            "SELECT id, is_built_in FROM rules WHERE code = ?",
+            "SELECT id, is_built_in, operator_tuned FROM rules WHERE code = ?",
             (rule["code"],),
         ).fetchone()
         if existing is None:
@@ -249,8 +406,9 @@ def seed_builtin_rules(con) -> None:
             )
             continue
 
-        if not existing["is_built_in"]:
-            # Код занят правилом оператора. Его текст не переписываем.
+        if not existing["is_built_in"] or existing["operator_tuned"]:
+            # Правило оператора или уже поправленное им не переписываем:
+            # иначе следующий запуск вернул бы порог и условие из кода.
             continue
 
         con.execute(

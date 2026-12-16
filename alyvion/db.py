@@ -397,9 +397,13 @@ def init_db() -> None:
 
     con = connect()
     try:
-        con.executescript(render_schema())
+        # Сначала колонки, которых не было в старой базе. Иначе индекс
+        # по group_key из схемы падает на CREATE INDEX: таблица incidents
+        # уже есть, CREATE TABLE её не меняет, а колонки ещё нет.
         _migrate_agent_cert_columns(con)
         _migrate_incident_columns(con)
+        _migrate_rule_columns(con)
+        con.executescript(render_schema())
         con.commit()
     finally:
         con.close()
@@ -418,6 +422,8 @@ def _migrate_agent_cert_columns(con: Connection) -> None:
         "cert_revoked": "INTEGER NOT NULL DEFAULT 0",
     }
     existing = _table_columns(con, "agents")
+    if not existing:
+        return
     for name, decl in needed.items():
         if name in existing:
             continue
@@ -428,14 +434,29 @@ def _migrate_incident_columns(con: Connection) -> None:
     """Добавляет ключ корреляции к уже существующей таблице incidents.
 
     CREATE TABLE IF NOT EXISTS не меняет таблицу, созданную до появления
-    движка обнаружения. Без колонки group_key запрос «открытый инцидент
-    этой группы» падал бы на стенде, который уже запускался раньше.
+    движка обнаружения. Колонка нужна до построения схемы: индекс
+    idx_incidents_open ссылается на group_key, и без неё запуск падает
+    на уже существующей базе.
     """
     existing = _table_columns(con, "incidents")
     if not existing or "group_key" in existing:
         return
     con.execute(
         "ALTER TABLE incidents ADD COLUMN group_key TEXT NOT NULL DEFAULT ''"
+    )
+
+
+def _migrate_rule_columns(con: Connection) -> None:
+    """Помечает правила, которые оператор уже настраивал.
+
+    Без колонки следующий запуск затёр бы порог и условие, сохранённые
+    из панели, текстом встроенного правила из кода.
+    """
+    existing = _table_columns(con, "rules")
+    if not existing or "operator_tuned" in existing:
+        return
+    con.execute(
+        "ALTER TABLE rules ADD COLUMN operator_tuned INTEGER NOT NULL DEFAULT 0"
     )
 
 

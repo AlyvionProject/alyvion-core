@@ -42,6 +42,7 @@ PAGES = [
     ("/response", "реагирование"),
     ("/incidents", "инциденты"),
     ("/rules", "правила"),
+    ("/rules/new", "новое правило"),
     ("/settings", "параметры"),
     ("/audit", "журнал аудита"),
 ]
@@ -375,12 +376,54 @@ def main() -> int:
     for needle, title, page in (
         ("AUTH-FAIL-BURST", "встроенное правило на странице правил", rules_page),
         ("Подбор пароля", "название правила", rules_page),
+        ("Новое правило", "кнопка своего правила", rules_page),
     ):
         if needle in page:
             print(f"  [OK]   {title}")
         else:
             bad += 1
             print(f"  [ОШИБКА] {title}: не найдено {needle!r}")
+    created = client.post(
+        "/rules/new",
+        data={
+            "code": "LAB-SUDO",
+            "name": "Вызов sudo",
+            "description": "",
+            "condition": "category=privilege action=sudo",
+            "window_seconds": "60",
+            "threshold": "2",
+            "severity": "medium",
+            "risk_contribution": "40",
+            "mitre_technique": "",
+        },
+        follow_redirects=False,
+    )
+    location = created.headers.get("location", "")
+    if created.status_code == 303 and location.startswith("/rules/"):
+        print("  [OK]   своё правило сохраняется")
+    else:
+        bad += 1
+        print(f"  [ОШИБКА] своё правило не сохранилось: {created.status_code} {location}")
+    broken = client.post(
+        "/rules/new",
+        data={
+            "code": "BAD-FIELD",
+            "name": "битое",
+            "description": "",
+            "condition": "foo=bar",
+            "window_seconds": "60",
+            "threshold": "1",
+            "severity": "low",
+            "risk_contribution": "10",
+            "mitre_technique": "",
+        },
+        follow_redirects=False,
+    )
+    if broken.status_code == 400 and "не используется" in broken.text:
+        print("  [OK]   неизвестное поле условия отклоняется")
+    else:
+        bad += 1
+        print(f"  [ОШИБКА] битое условие принято: {broken.status_code}")
     for page, title in (
         (rules_page, "правила"),
         (incidents_page, "инциденты"),

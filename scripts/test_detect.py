@@ -35,21 +35,22 @@ def check(name: str, condition: bool, detail: str = "") -> None:
 
 
 def event(action: str, *, category: str, outcome: str = "success",
-          user: str = "", source_ip: str = "", severity: str = "medium") -> SimpleNamespace:
+          user: str = "", source_ip: str = "", severity: str = "medium",
+          source: str = "test", dest_ip: str = "", message: str = "") -> SimpleNamespace:
     global _seq
     _seq += 1
     return SimpleNamespace(
         event_id=f"det-{_seq}",
         timestamp_unix_ms=int(time.time() * 1000),
-        source="test",
+        source=source,
         category=category,
         action=action,
         severity=severity,
         outcome=outcome,
-        message=f"{action} {_seq}",
+        message=message or f"{action} {_seq}",
         user=user,
         source_ip=source_ip,
-        dest_ip="",
+        dest_ip=dest_ip,
         pid=0,
         process_name="",
         raw_fields={},
@@ -191,6 +192,47 @@ def main() -> int:
     if created:
         check("группа по имени пользователя",
               "svc-backup" in created[0]["title"], created[0]["title"])
+
+    print("\n6. Своё правило и разбор")
+    from alyvion.detect import explain_incident
+
+    new_id, error = store.save_rule({
+        "code": "LAB-SUDO",
+        "name": "Вызов sudo",
+        "description": "Проверка настройки порога",
+        "condition": "category=privilege action=sudo",
+        "window_seconds": 60,
+        "threshold": 2,
+        "severity": "medium",
+        "risk_contribution": 40,
+        "mitre_technique": "",
+    })
+    check("своё правило сохраняется", new_id is not None and not error, str(error))
+    before = len(incidents())
+    send(event("sudo", category="privilege", outcome="success", user="deploy"))
+    check("одно событие ниже порога своего правила",
+          len(incidents()) == before, f"инцидентов {len(incidents())}")
+    send(event("sudo", category="privilege", outcome="success", user="deploy"))
+    custom = [i for i in incidents() if i["rule_name"] == "Вызов sudo"]
+    check("второе событие открывает инцидент по своему правилу", len(custom) == 1, str(len(custom)))
+
+    brute = [i for i in incidents() if "Подбор пароля" in i["title"]]
+    if brute:
+        report = explain_incident(store.get_incident(brute[0]["id"]))
+        text = " ".join(report["facts"])
+        check("разбор называет адрес серии", "203.0.113.10" in text, text)
+        check("разбор не выдаёт команду сам", "не уходит" in report["advice"], report["advice"])
+
+    _, rejected = store.save_rule({
+        "code": "BAD",
+        "name": "битое",
+        "condition": "foo=bar",
+        "window_seconds": 60,
+        "threshold": 1,
+        "severity": "low",
+        "risk_contribution": 10,
+    })
+    check("неизвестное поле в условии отклоняется", bool(rejected), str(rejected))
 
     print()
     if failures:

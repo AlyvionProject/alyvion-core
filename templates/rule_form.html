@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block title %}{% if rule.id %}{{ rule.code }}{% else %}Новое правило{% endif %} · Alyvion{% endblock %}
+{% block heading %}Правила{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <div class="page-header-text">
+        <h1 class="page-title">
+            {% if rule.id %}{{ rule.name or rule.code }}{% else %}Новое правило{% endif %}
+        </h1>
+        <p class="page-subtitle">
+            Условие сравнивается с уже нормализованным событием.
+            Несколько полей — это «и», значения через запятую — «или».
+            Порог считается на одном узле и в одной группе: адрес, иначе
+            учётная запись, иначе узел целиком.
+        </p>
+    </div>
+    <div class="page-actions">
+        <a class="btn" href="/rules">К списку</a>
+    </div>
+</div>
+
+{% if error %}
+<div class="notice notice-warn mb-3">
+    <span class="notice-icon">!</span>
+    <div>{{ error }}</div>
+</div>
+{% endif %}
+
+<section class="panel" style="max-width: 40rem">
+    <div class="panel-header">
+        <span class="panel-title">Условие и порог</span>
+    </div>
+    <form method="post"
+          action="{% if rule.id %}/rules/{{ rule.id }}{% else %}/rules/new{% endif %}"
+          class="form-stack" style="padding: 1.1rem 1.25rem 1.25rem">
+        <label class="field">
+            <span class="field-label">Код</span>
+            <input class="input" type="text" name="code" value="{{ rule.code }}"
+                   {% if rule.is_built_in %}readonly{% endif %}
+                   placeholder="LAB-SUDO" autocomplete="off" spellcheck="false">
+            <span class="field-hint">
+                {% if rule.is_built_in %}
+                    Код встроенного правила фиксирован.
+                {% else %}
+                    Латиница, цифры, дефис. По нему правило видно в ленте инцидента.
+                {% endif %}
+            </span>
+        </label>
+        <label class="field">
+            <span class="field-label">Название</span>
+            <input class="input" type="text" name="name" value="{{ rule.name }}"
+                   placeholder="Повышение привилегий" autocomplete="off">
+        </label>
+        <label class="field">
+            <span class="field-label">Описание</span>
+            <input class="input" type="text" name="description" value="{{ rule.description }}"
+                   placeholder="Что считается подозрительным" autocomplete="off">
+        </label>
+        <label class="field">
+            <span class="field-label">Условие</span>
+            <input class="input" type="text" name="condition" value="{{ rule.condition }}"
+                   placeholder="category=privilege action=sudo" autocomplete="off" spellcheck="false">
+            <span class="field-hint">
+                Поля: category, action, outcome, severity, source, username,
+                process_name, source_ip.
+            </span>
+        </label>
+        <label class="field">
+            <span class="field-label">Порог, событий</span>
+            <input class="input" type="number" name="threshold" min="1" max="10000"
+                   value="{{ rule.threshold }}">
+        </label>
+        <label class="field">
+            <span class="field-label">Окно, секунд</span>
+            <input class="input" type="number" name="window_seconds" min="10" max="86400"
+                   value="{{ rule.window_seconds }}">
+        </label>
+        <label class="field">
+            <span class="field-label">Серьёзность</span>
+            <select class="select" name="severity">
+                {% for item in severities %}
+                    <option value="{{ item }}" {% if rule.severity == item %}selected{% endif %}>
+                        {{ item }}
+                    </option>
+                {% endfor %}
+            </select>
+        </label>
+        <label class="field">
+            <span class="field-label">Вклад в риск, 0–100</span>
+            <input class="input" type="number" name="risk_contribution" min="0" max="100"
+                   value="{{ rule.risk_contribution }}">
+            <span class="field-hint">Итоговый балл инцидента всё равно не выше 100.</span>
+        </label>
+        <label class="field">
+            <span class="field-label">Техника MITRE</span>
+            <input class="input" type="text" name="mitre_technique" value="{{ rule.mitre_technique }}"
+                   placeholder="T1548" autocomplete="off" spellcheck="false">
+        </label>
+        <div class="form-actions">
+            <button class="btn btn-primary" type="submit">Сохранить</button>
+        </div>
+    </form>
+</section>
+
+{% if rule.id and not rule.is_built_in %}
+<form method="post" action="/rules/{{ rule.id }}/delete" style="margin-top: 1rem">
+    <button class="btn" type="submit">Удалить правило</button>
+</form>
+{% endif %}
+{% endblock %}
