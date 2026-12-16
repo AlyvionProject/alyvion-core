@@ -62,15 +62,23 @@ def check(name: str, condition: bool, detail: str = "") -> bool:
 
 
 def find_agent() -> Path | None:
-    """Ищет собранный агент в известных местах."""
-    candidates = [
-        PROJECT_DIR / "alyvion-agent" / "target" / "debug" / "alyvion-agent",
-        PROJECT_DIR / "alyvion-agent" / "target" / "release" / "alyvion-agent",
-        PROJECT_DIR / "alyvion-agent" / "dist" / "alyvion-agent",
+    """Ищет собранный агент в известных местах.
+
+    На Windows cargo кладёт рядом файл с суффиксом .exe. Проверяются
+    оба имени, иначе сквозной тест на стенде Windows сообщает, что
+    агент не собран, хотя бинарник лежит в target.
+    """
+    names = ("alyvion-agent.exe", "alyvion-agent")
+    roots = [
+        PROJECT_DIR / "alyvion-agent" / "target" / "debug",
+        PROJECT_DIR / "alyvion-agent" / "target" / "release",
+        PROJECT_DIR / "alyvion-agent" / "dist",
     ]
-    for path in candidates:
-        if path.is_file():
-            return path
+    for root in roots:
+        for name in names:
+            path = root / name
+            if path.is_file():
+                return path
     return None
 
 
