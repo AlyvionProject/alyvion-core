@@ -399,6 +399,7 @@ def init_db() -> None:
     try:
         con.executescript(render_schema())
         _migrate_agent_cert_columns(con)
+        _migrate_incident_columns(con)
         con.commit()
     finally:
         con.close()
@@ -421,6 +422,21 @@ def _migrate_agent_cert_columns(con: Connection) -> None:
         if name in existing:
             continue
         con.execute(f"ALTER TABLE agents ADD COLUMN {name} {decl}")
+
+
+def _migrate_incident_columns(con: Connection) -> None:
+    """Добавляет ключ корреляции к уже существующей таблице incidents.
+
+    CREATE TABLE IF NOT EXISTS не меняет таблицу, созданную до появления
+    движка обнаружения. Без колонки group_key запрос «открытый инцидент
+    этой группы» падал бы на стенде, который уже запускался раньше.
+    """
+    existing = _table_columns(con, "incidents")
+    if not existing or "group_key" in existing:
+        return
+    con.execute(
+        "ALTER TABLE incidents ADD COLUMN group_key TEXT NOT NULL DEFAULT ''"
+    )
 
 
 def _table_columns(con: Connection, table: str) -> set[str]:

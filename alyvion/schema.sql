@@ -198,13 +198,11 @@ CREATE INDEX IF NOT EXISTS idx_audit_category  ON audit_log (category);
 -- ---------------------------------------------------------------------------
 --  rules — правила обнаружения.
 --
---  ВАЖНО: таблица есть, но НАПОЛНЯТЬ ЕЁ НЕЧЕМ. Движок исполнения правил
---  (Detection Engine) в этой версии отсутствует, поэтому правила никто
---  не создаёт и не исполняет. Раздел «Правила» показывает пустое состояние
---  с пояснением, что подсистема в разработке.
---
---  Хранить здесь выдуманные правила было бы подлогом: интерфейс выглядел бы
---  работающим там, где ничего не происходит (см. историю с удалением сидера).
+--  Правило описывает, какое нормализованное событие считать подозрительным
+--  (поле condition), сколько таких событий нужно (threshold) и за какое
+--  окно (window_seconds). Исполняет это detect.py в момент записи событий.
+--  Встроенные правила поставляет Core при запуске; оператор может выключить
+--  правило, не удаляя его.
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS rules (
     id                {pk},
@@ -241,10 +239,9 @@ CREATE INDEX IF NOT EXISTS idx_rules_category ON rules (category);
 -- ---------------------------------------------------------------------------
 --  incidents — инциденты информационной безопасности.
 --
---  Как и rules: таблица существует, но создавать инциденты НЕЧЕМ —
---  движки корреляции и обнаружения отсутствуют. События от агентов
---  приходят и видны в разделе «События», однако в инциденты их никто
---  не объединяет. Раздел «Инциденты» показывает пустое состояние.
+--  Инцидент открывает движок обнаружения, когда событие удовлетворяет
+--  включённому правилу. Пока инцидент не закрыт, новые события той же
+--  группы (group_key) дописываются в него, а не плодят дубли.
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS incidents (
     id              {pk},
@@ -267,6 +264,10 @@ CREATE TABLE IF NOT EXISTS incidents (
 
     mitre_technique TEXT    NOT NULL DEFAULT '',
     tags            TEXT    NOT NULL DEFAULT '',
+
+    -- Ключ корреляции внутри узла и правила: «ip:…», «user:…» или «agent».
+    -- Два адреса не смешиваются в один инцидент.
+    group_key       TEXT    NOT NULL DEFAULT '',
 
     event_count     INTEGER NOT NULL DEFAULT 0,
     response_count  INTEGER NOT NULL DEFAULT 0,
@@ -304,6 +305,24 @@ CREATE TABLE IF NOT EXISTS incident_timeline (
 );
 
 CREATE INDEX IF NOT EXISTS idx_timeline_incident ON incident_timeline (incident_id, timestamp);
+
+-- ---------------------------------------------------------------------------
+--  incident_events — какие события вошли в инцидент.
+--
+--  Связь нужна, чтобы одно и то же событие не приписать инциденту дважды
+--  и чтобы карточка показывала исходные записи, а не только счётчик.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS incident_events (
+    id           {pk},
+    incident_id  INTEGER NOT NULL REFERENCES incidents (id) ON DELETE CASCADE,
+    event_id     INTEGER NOT NULL REFERENCES events (id) ON DELETE CASCADE,
+    UNIQUE (incident_id, event_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_incident_events_incident ON incident_events (incident_id);
+CREATE INDEX IF NOT EXISTS idx_incident_events_event    ON incident_events (event_id);
+CREATE INDEX IF NOT EXISTS idx_incidents_open
+    ON incidents (agent_db_id, rule_id, group_key, status);
 
 -- ---------------------------------------------------------------------------
 --  operators — учётные записи операторов.

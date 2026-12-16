@@ -13,6 +13,16 @@
         </p>
     </div>
     <div class="page-actions">
+        <form method="post" action="/incidents/{{ incident.id }}/status">
+            <select class="select" name="status">
+                {% for value, label in incident_statuses %}
+                    <option value="{{ value }}" {% if incident.status == value %}selected{% endif %}>
+                        {{ label }}
+                    </option>
+                {% endfor %}
+            </select>
+            <button class="btn btn-primary" type="submit">Сохранить состояние</button>
+        </form>
         <a class="btn" href="/incidents">К списку</a>
     </div>
 </div>
@@ -21,13 +31,7 @@
     <div class="stat" style="--stat-accent: var(--sev-critical)">
         <div class="stat-head"><span class="stat-label">Риск-балл</span></div>
         <div class="stat-value">{{ incident.risk_score }}</div>
-        <div class="stat-foot">
-            {% if incident.risk_score == 0 %}
-                не рассчитан: движок оценки риска в разработке
-            {% else %}
-                из 100
-            {% endif %}
-        </div>
+        <div class="stat-foot">из 100, по правилу и числу событий</div>
     </div>
     <div class="stat" style="--stat-accent: var(--st-degraded)">
         <div class="stat-head"><span class="stat-label">Приоритет</span></div>
@@ -36,7 +40,7 @@
     <div class="stat" style="--stat-accent: var(--accent)">
         <div class="stat-head"><span class="stat-label">Состояние</span></div>
         <div class="stat-value">
-            <span class="badge {{ badge_class(incident.status) }}">{{ incident.status }}</span>
+            <span class="badge {{ badge_class(incident.status) }}">{{ incident_status_label(incident.status) }}</span>
         </div>
     </div>
     <div class="stat" style="--stat-accent: var(--cyan)">
@@ -81,9 +85,8 @@
             <div class="notice notice-info mt-3">
                 <span class="notice-icon">i</span>
                 <div>
-                    Техника MITRE ATT&CK указана в карточке, но сопоставление
-                    с тактиками выполняет движок корреляции — сейчас
-                    это справочное поле.
+                    Техника MITRE ATT&CK взята из сработавшего правила
+                    и дальше не пересчитывается.
                 </div>
             </div>
             {% endif %}
@@ -123,6 +126,50 @@
         </div>
     </section>
 </div>
+
+{# ================= События инцидента ================= #}
+<section class="panel mt-3">
+    <div class="panel-header">
+        <span class="panel-title">События инцидента</span>
+        <div class="panel-header-actions">
+            <span class="text-muted text-sm">{{ incident.events | length }}</span>
+        </div>
+    </div>
+    <div class="table-wrap">
+        <table class="data">
+            <thead>
+                <tr>
+                    <th>Время</th>
+                    <th>Серьёзность</th>
+                    <th>Действие</th>
+                    <th>Пользователь</th>
+                    <th>Адрес</th>
+                    <th>Сообщение</th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for e in incident.events %}
+                <tr>
+                    <td class="cell-nowrap cell-mono text-xs">{{ e.timestamp[11:19] }}</td>
+                    <td><span class="badge {{ badge_class(e.severity) }}">{{ e.severity }}</span></td>
+                    <td class="cell-mono">{{ e.action }}</td>
+                    <td class="cell-muted">{{ e.username or '—' }}</td>
+                    <td class="cell-mono text-xs">{{ e.source_ip or '—' }}</td>
+                    <td class="cell-muted cell-truncate">{{ e.message }}</td>
+                </tr>
+            {% else %}
+                <tr>
+                    <td colspan="6">
+                        <div class="empty">
+                            <span class="empty-title">События не привязаны</span>
+                        </div>
+                    </td>
+                </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
 
 {# ================= Связанные команды ================= #}
 <section class="panel mt-3">

@@ -172,7 +172,23 @@ OS_FAMILIES = {"linux", "windows", "database", "unknown"}
 # ===========================================================================
 
 connect = db.connect
-init_db = db.init_db
+
+
+def init_db() -> None:
+    """Создаёт схему и поставляет встроенные правила обнаружения.
+
+    Правила сеются после схемы, в отдельной транзакции: повторный запуск
+    обновляет текст встроенных правил и не сбрасывает выключение оператором.
+    """
+    db.init_db()
+    con = connect()
+    try:
+        from . import detect
+
+        detect.seed_builtin_rules(con)
+        con.commit()
+    finally:
+        con.close()
 
 
 # ===========================================================================
@@ -608,6 +624,12 @@ def save_events(agent_id: str, batch: Any) -> int:
                 rows,
             )
             added = len(rows)
+
+            # Обнаружение в той же транзакции: инцидент не может появиться
+            # без событий и не может потеряться, если события уже записаны.
+            from . import detect
+
+            detect.evaluate_inserted(con, db_id, agent_id, [row[0] for row in rows])
 
         # События приходят между отчётами телеметрии, поэтому обновляем
         # признак связи: узел, который присылает события, — на связи.
@@ -1453,19 +1475,23 @@ def list_audit(limit: int = 100) -> list[dict]:
         con.close()
 
 
+# Состояния инцидента. Ключ хранится в базе, подпись — для оператора.
+INCIDENT_STATUS_LABELS = {
+    "new": "новый",
+    "investigating": "в расследовании",
+    "contained": "локализован",
+    "resolved": "решён",
+    "false_positive": "ложное срабатывание",
+}
+
+
 # ===========================================================================
 #  Инциденты, правила, операторы
 #
-#  ВАЖНО ПО СМЫСЛУ. Эти разделы присутствуют, потому что так устроена
-#  архитектура: события, приходящие от агентов, должны превращаться
-#  в инциденты, а правила — описывать условия их создания. Но движков
-#  корреляции и обнаружения в этой версии НЕТ, поэтому создавать инциденты
-#  и исполнять правила нечем.
-#
-#  Следствие: таблицы существуют и читаются, однако записи в них появляются
-#  только если их создал оператор. Выдуманные данные сюда не помещаются
-#  намеренно — иначе интерфейс выглядел бы работающим там, где ничего
-#  не происходит. Разделы показывают пустое состояние с пояснением.
+#  Инцидент создаёт движок обнаружения (detect.py), когда пакет событий
+#  удовлетворяет включённому правилу. Оператор меняет состояние инцидента
+#  и при необходимости выдаёт команду реагирования сам: правило команду
+#  не отправляет.
 # ===========================================================================
 
 def list_incidents(
@@ -1517,6 +1543,20 @@ def get_incident(incident_id: int) -> dict | None:
                 (incident_id,),
             ).fetchall()
         ]
+        incident["events"] = [
+            dict(r)
+            for r in con.execute(
+                """
+                SELECT e.*
+                FROM incident_events ie
+                JOIN events e ON e.id = ie.event_id
+                WHERE ie.incident_id = ?
+                ORDER BY e.timestamp DESC
+                LIMIT 50
+                """,
+                (incident_id,),
+            ).fetchall()
+        ]
         return incident
     finally:
         con.close()
@@ -1544,6 +1584,62 @@ def count_incidents_by_status() -> dict:
             """
         ).fetchone()
         return {k: (row[k] or 0) for k in row.keys()}
+    finally:
+        con.close()
+
+
+def set_incident_status(incident_id: int, status: str, actor: str = "operator") -> bool:
+    """Меняет состояние инцидента и пишет это в ленту и журнал аудита.
+
+    Закрытый инцидент (решён или ложное срабатывание) больше не
+    пополняется: следующее совпадение правила откроет новый.
+    Повтор той же установки ничего не пишет.
+    """
+    if status not in INCIDENT_STATUS_LABELS:
+        return False
+
+    con = connect()
+    try:
+        row = con.execute(
+            "SELECT id, number, status FROM incidents WHERE id = ?",
+            (incident_id,),
+        ).fetchone()
+        if row is None:
+            return False
+        if row["status"] == status:
+            return True
+
+        now = now_iso()
+        resolved_at = now if status in ("resolved", "false_positive") else None
+        con.execute(
+            """
+            UPDATE incidents
+            SET status = ?, updated_at = ?, resolved_at = ?
+            WHERE id = ?
+            """,
+            (status, now, resolved_at, incident_id),
+        )
+        label = INCIDENT_STATUS_LABELS[status]
+        message = f"Состояние инцидента: {label}"
+        con.execute(
+            """
+            INSERT INTO incident_timeline
+                (incident_id, timestamp, entry_type, author, message, details)
+            VALUES (?, ?, 'status', ?, ?, '{}')
+            """,
+            (incident_id, now, actor, message),
+        )
+        write_audit(
+            con,
+            "incidents",
+            "status",
+            f"{row['number']}: {message}",
+            target=row["number"],
+            actor=actor,
+            severity="info",
+        )
+        con.commit()
+        return True
     finally:
         con.close()
 

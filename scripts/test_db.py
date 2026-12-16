@@ -106,7 +106,8 @@ def main() -> int:
 
     expected = {
         "agents", "process_records", "events", "response_commands",
-        "audit_log", "rules", "incidents", "incident_timeline", "operators",
+        "audit_log", "rules", "incidents", "incident_timeline",
+        "incident_events", "operators",
     }
     missing = expected - tables
     check("все таблицы созданы", not missing, f"нет: {sorted(missing)}")

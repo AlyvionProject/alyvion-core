@@ -362,6 +362,30 @@ def main() -> int:
 
     # Проверяем, что базовый каркас действительно подставился: без этого
     # страница отдавала бы 200, но была бы пустой оболочкой.
+    print("\nДвижок обнаружения в интерфейсе")
+    rules_page = client.get("/rules").text
+    incidents_page = client.get("/incidents").text
+    settings_page = client.get("/settings").text
+    for needle, title, page in (
+        ("AUTH-FAIL-BURST", "встроенное правило на странице правил", rules_page),
+        ("Подбор пароля", "название правила", rules_page),
+    ):
+        if needle in page:
+            print(f"  [OK]   {title}")
+        else:
+            bad += 1
+            print(f"  [ОШИБКА] {title}: не найдено {needle!r}")
+    for page, title in (
+        (rules_page, "правила"),
+        (incidents_page, "инциденты"),
+        (settings_page, "параметры"),
+    ):
+        if "находится в разработке" in page or "движок не запущен" in page:
+            bad += 1
+            print(f"  [ОШИБКА] {title}: страница всё ещё говорит, что движка нет")
+        else:
+            print(f"  [OK]   {title}: подсистема не помечена как незавершённая")
+
     print("\nСодержимое каркаса")
     page = client.get("/").text
     for needle, title in (

@@ -101,6 +101,9 @@ templates.env.globals["badge_class"] = badge_class
 # неизвестно (например, команда пришла от старой версии Core), оно
 # показывается как есть — лучше техническое имя, чем пустая ячейка.
 templates.env.globals["action_label"] = lambda name: store.ACTION_LABELS.get(name, name or "—")
+templates.env.globals["incident_status_label"] = (
+    lambda value: store.INCIDENT_STATUS_LABELS.get(value or "", value or "—")
+)
 
 
 def fmt_moment(value: str | None) -> str:
@@ -465,10 +468,9 @@ def page_response(
 # ===========================================================================
 #  Инциденты
 #
-#  Раздел присутствует, потому что так устроена архитектура: события
-#  должны объединяться в инциденты. Но движка корреляции нет, поэтому
-#  инциденты никто не создаёт, и таблица пуста. Страница показывает это
-#  прямо, а не рисует выдуманные данные.
+#  Создаёт их движок обнаружения при записи событий. Здесь инцидент
+#  только показывают и переводят по состояниям. Команду реагирования
+#  оператор выдаёт отдельно, в разделе «Команды».
 # ===========================================================================
 
 @app.get("/incidents", response_class=HTMLResponse)
@@ -508,15 +510,27 @@ def page_incident_detail(request: Request, incident_id: int):
             if incident.get("agent_db_id") else None
         ),
         commands=store.list_commands(limit=100, agent_name=incident.get("agent_name")),
+        incident_statuses=list(store.INCIDENT_STATUS_LABELS.items()),
     )
+
+
+@app.post("/incidents/{incident_id}/status")
+def update_incident_status(request: Request, incident_id: int, status: str = Form("")):
+    """Переводит инцидент в другое состояние."""
+    if not store.set_incident_status(incident_id, status):
+        return _render(
+            request, "not_found.html", "incidents",
+            status_code=404, what=f"Инцидент №{incident_id}",
+        )
+    return RedirectResponse(url=f"/incidents/{incident_id}", status_code=303)
 
 
 # ===========================================================================
 #  Правила
 #
-#  Таблица есть, движка исполнения правил нет. Раздел показывает
-#  имеющиеся правила (если оператор их завёл) и поясняет, что срабатывать
-#  они пока не могут.
+#  Список поставляет Core. Включение и выключение меняет то, будет ли
+#  движок проверять правило на следующих событиях. Уже открытый инцидент
+#  от выключения не закрывается.
 # ===========================================================================
 
 @app.get("/rules", response_class=HTMLResponse)
@@ -583,18 +597,18 @@ def page_settings(request: Request):
         },
         {
             "name": "Движок корреляции",
-            "description": "Объединение событий в инциденты",
-            "ready": False,
+            "description": "Объединение событий одного узла и правила в инцидент",
+            "ready": True,
         },
         {
             "name": "Движок правил",
-            "description": "Выявление аномального поведения узлов",
-            "ready": False,
+            "description": "Проверка событий по порогу и окну времени",
+            "ready": True,
         },
         {
             "name": "Оценка риска",
             "description": "Расчёт риск-балла инцидента",
-            "ready": False,
+            "ready": True,
         },
     ]
 
