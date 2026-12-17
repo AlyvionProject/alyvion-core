@@ -1171,6 +1171,9 @@ def enroll_with_token(
         if int(agent["cert_revoked"] or 0) == 1:
             return False, "Узел отозван", {}
 
+        # При ALYVION_TLS=0 сервер не выпускает УЦ на старте, а сертификат
+        # узла всё равно нужен: его отпечаток пишется в реестр.
+        certs.ensure_ca()
         cert_pem, key_pem, fp, not_after = certs.issue_client_cert(agent_id)
         now = now_iso()
         con.execute(
